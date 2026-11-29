@@ -36,7 +36,6 @@ sistema-adocao-pets/
 ├── test/
 ├── docs/
 │   └── wireframes/
-├── schema.sql
 ├── docker-compose.yml
 ├── package.json
 ├── .env.example
@@ -98,8 +97,6 @@ Para visualizar o banco:
 ```bash
 npx prisma studio
 ```
-
-O projeto também possui o arquivo `schema.sql` na raiz, contendo a estrutura SQL das tabelas:
 
 - `users`
 - `animals`
