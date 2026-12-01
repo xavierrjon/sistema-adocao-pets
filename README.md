@@ -4,6 +4,9 @@ Plataforma web para divulgação e adoção responsável de animais.
 
 O AdoteJá conecta pessoas interessadas em adotar animais a responsáveis que desejam encontrar um novo lar para seus pets.
 
+- **Documentação técnica:** [documentação-adoteja.pdf](docs/documentacao-adoteja.pdf)
+- **Documentação da API:** [https://adoteja-api.onrender.com/api/docs](https://adoteja-api.onrender.com/api/docs)
+
 ## Funcionalidades
 
 - Cadastro e autenticação de usuários
@@ -226,7 +229,7 @@ As requisições `/api/*` são encaminhadas para a API através do rewrite confi
 A API está publicada no Render:
 
 ```text
-https://adoteja-api.onrender.com
+https://adoteja-api.onrender.com/api
 ```
 
 O backend utiliza as variáveis de ambiente de produção, incluindo `DATABASE_URL`, `FRONTEND_URL` e as credenciais do Cloudinary.
