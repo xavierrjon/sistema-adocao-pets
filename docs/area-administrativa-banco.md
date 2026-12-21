@@ -192,5 +192,40 @@ Denúncias:
   administrador responsável.
 - Ao concluir, definir `status` como `RESOLVED` ou `REJECTED` e preencher
   `resolvedAt`. Ações decorrentes devem ser registradas em `AdminActivity`.
-- As regras sobre denúncias duplicadas, motivos padronizados e exclusão de
-  anúncios/usuários com denúncias permanecem como decisões futuras de negócio.
+- As regras sobre denúncias duplicadas e motivos padronizados permanecem como
+  decisões futuras de negócio. A exclusão de anúncios com denúncias foi
+  resolvida por remoção lógica (ver abaixo), preservando a integridade
+  referencial.
+
+## Atualizações da etapa de backend
+
+Duas migrations aditivas foram acrescentadas nesta etapa:
+
+4. `20261221070000_add_animal_rejection_reason`
+   - Adiciona `animals.rejectionReason TEXT` (nullable).
+   - Armazena a justificativa da última rejeição para consulta do responsável
+     e da administração. O histórico integral permanece em
+     `AdminActivity.description`.
+   - A aprovação limpa o campo; nenhum dado anterior é alterado.
+
+5. `20261221070001_add_animal_soft_delete`
+   - Adiciona `animals.deletedAt TIMESTAMP(3)` (nullable) e
+     `animals.deletedById TEXT` (nullable), com índice em `deletedAt`.
+   - Cria a chave estrangeira `animals.deletedById -> users.id` com
+     `ON DELETE RESTRICT`.
+   - Não altera a relation `Report -> Animal` (`ON DELETE RESTRICT`) e não
+     adiciona `Cascade`: denúncias e auditoria são preservadas.
+
+Campos correspondentes no schema Prisma:
+
+- `Animal.rejectionReason String?`
+- `Animal.deletedAt DateTime?`
+- `Animal.deletedById String?` e `Animal.deletedBy User?` (relação
+  `"AnimalDeletedBy"`, `onDelete: Restrict`)
+- `User.deletedAnimals Animal[]` (relação inversa)
+- `@@index([deletedAt])` em `Animal`
+
+As duas migrations foram aplicadas com `prisma migrate deploy` e conferidas com
+`prisma migrate status` e `prisma migrate diff` (sem divergências). O detalhamento
+do comportamento das APIs está em
+[`area-administrativa-backend.md`](./area-administrativa-backend.md).

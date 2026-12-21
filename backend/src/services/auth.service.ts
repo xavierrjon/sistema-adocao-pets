@@ -11,6 +11,8 @@ const publicUserSelect = {
   id: true,
   name: true,
   email: true,
+  role: true,
+  status: true,
 } as const;
 
 type ValidSession = {
@@ -69,6 +71,10 @@ export async function login(data: LoginInput): Promise<LoginResult> {
     throw new HttpError(401, "E-mail ou senha inválidos.");
   }
 
+  if (user.status === "BLOCKED") {
+    throw new HttpError(403, "Sua conta está bloqueada. Entre em contato com a administração.");
+  }
+
   const { passwordHash: _passwordHash, ...publicUser } = user;
   const token = generateSessionToken();
   const duration = data.rememberMe ? SESSION_DURATION.remember : SESSION_DURATION.short;
@@ -106,6 +112,12 @@ export async function findValidSession(token: string): Promise<ValidSession | nu
 
   if (session.expiresAt.getTime() <= Date.now()) {
     await prisma.session.deleteMany({ where: { id: session.id } });
+    return null;
+  }
+
+  // Conta bloqueada não deve manter acesso autenticado.
+  if (session.user.status === "BLOCKED") {
+    await prisma.session.deleteMany({ where: { userId: session.user.id } });
     return null;
   }
 

@@ -22,6 +22,20 @@ const errorResponse = (description: string, example: Record<string, unknown>) =>
   },
 });
 
+/** Resposta de sucesso com um schema reutilizável de components.schemas. */
+const schemaResponse = (description: string, schemaName: string) => ({
+  description,
+  content: {
+    "application/json": {
+      schema: { $ref: `#/components/schemas/${schemaName}` },
+    },
+  },
+});
+
+/** Descrição compartilhada dos endpoints que exigem papel ADMIN. */
+const adminAuthDescription =
+  "Requer sessão válida e papel `ADMIN`. Usuários autenticados sem o papel recebem `403`.";
+
 const invalidIdResponse = errorResponse("ID inválido.", {
   error: "Dados inválidos.",
   details: [{ field: "id", message: "ID deve ser um UUID válido." }],
@@ -54,6 +68,11 @@ const forbiddenOriginResponse = errorResponse(
   { error: "Origem não autorizada." },
 );
 
+const forbiddenAdminResponse = errorResponse(
+  "Usuário autenticado sem permissão administrativa.",
+  { error: "Acesso restrito a administradores." },
+);
+
 const conflictEmailResponse = errorResponse("E-mail já cadastrado.", {
   error: "E-mail já cadastrado.",
 });
@@ -62,6 +81,8 @@ const userExample = {
   id: "8c4b1d20-3e7a-4f52-9b6d-1a2c3d4e5f60",
   name: "Maria Silva",
   email: "maria@example.com",
+  role: "USER",
+  status: "ACTIVE",
 };
 
 const animalExample = {
@@ -73,6 +94,7 @@ const animalExample = {
   size: "Medio",
   description: "Gatinha dócil e carinhosa que procura um novo lar.",
   status: "DISPONIVEL",
+  moderationStatus: "APPROVED",
   state: "SP",
   city: "São Paulo",
   imageUrl: null,
@@ -161,6 +183,8 @@ export const swaggerSpec = {
     },
     { name: "Animais", description: "Consulta e gerenciamento de animais." },
     { name: "Usuários", description: "Consulta de usuários responsáveis." },
+    { name: "Denúncias", description: "Criação de denúncias por usuários autenticados." },
+    { name: "Admin", description: "Operações administrativas (requer sessão de administrador ativo)." },
   ],
   paths: {
     "/health": {
@@ -436,7 +460,10 @@ export const swaggerSpec = {
         summary: "Lista os animais do usuário autenticado",
         description:
           "Retorna apenas os animais cadastrados pelo usuário da sessão atual, ordenados do mais recente " +
-          "para o mais antigo. Sem contato privado.",
+          "para o mais antigo, excluindo os removidos logicamente. Sem contato privado. " +
+          "Cada anúncio traz `rejectionReason` com a justificativa da última rejeição (`null` quando " +
+          "nunca foi rejeitado). Esse campo aparece apenas nas respostas ao próprio responsável ou a " +
+          "administradores.",
         operationId: "listMyAnimals",
         security: [{ sessionCookie: [] }],
         responses: {
@@ -446,9 +473,9 @@ export const swaggerSpec = {
               "application/json": {
                 schema: {
                   type: "array",
-                  items: { $ref: "#/components/schemas/Animal" },
+                  items: { $ref: "#/components/schemas/OwnerAnimal" },
                 },
-                example: [animalExample],
+                example: [{ ...animalExample, rejectionReason: "Fotos insuficientes para avaliação." }],
               },
             },
           },
@@ -461,7 +488,11 @@ export const swaggerSpec = {
       get: {
         tags: ["Animais"],
         summary: "Busca um animal pelo ID",
-        description: "Retorna um animal e os dados públicos do seu responsável.",
+        description:
+          "Retorna um animal e os dados públicos do seu responsável. Anúncios pendentes ou rejeitados " +
+          "só são visíveis ao próprio responsável ou a administradores; anúncios removidos logicamente " +
+          "retornam `404` para todos. Quando o leitor é o responsável ou um administrador, a resposta " +
+          "inclui `rejectionReason` com a justificativa da última rejeição.",
         operationId: "getAnimal",
         security: [],
         parameters: [idParam],
@@ -470,7 +501,7 @@ export const swaggerSpec = {
             description: "Animal encontrado.",
             content: {
               "application/json": {
-                schema: { $ref: "#/components/schemas/Animal" },
+                schema: { $ref: "#/components/schemas/OwnerAnimal" },
                 example: animalExample,
               },
             },
@@ -617,6 +648,396 @@ export const swaggerSpec = {
         },
       },
     },
+    "/reports": {
+      post: {
+        tags: ["Denúncias"],
+        summary: "Cria uma denúncia de anúncio",
+        description:
+          "Cria uma denúncia para um anúncio. O denunciante é identificado pela sessão autenticada. " +
+          "Não é possível denunciar anúncios removidos logicamente.",
+        operationId: "createReport",
+        security: [{ sessionCookie: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["animalId", "reason"],
+                properties: {
+                  animalId: { type: "string", format: "uuid" },
+                  reason: { type: "string", minLength: 3, maxLength: 120 },
+                  description: { type: "string", maxLength: 1000 },
+                },
+              },
+              example: { animalId: "5f1c2e78-9b0a-4c31-8a1f-2d6e7b8c9a01", reason: "Conteúdo inadequado", description: "Informações suspeitas no anúncio." },
+            },
+          },
+        },
+        responses: {
+          201: schemaResponse("Denúncia criada.", "ReportCreated"),
+          400: errorResponse("Dados inválidos.", { error: "Dados inválidos.", details: [{ field: "reason", message: "Motivo deve ter entre 3 e 120 caracteres." }] }),
+          401: unauthorizedNoCookieResponse,
+          404: notFoundResponse("Animal"),
+          500: internalErrorResponse,
+        },
+      },
+    },
+    "/admin/dashboard": {
+      get: {
+        tags: ["Admin"],
+        summary: "Retorna indicadores do dashboard administrativo",
+        description:
+          adminAuthDescription +
+          " Agrega contagens de usuários, animais por status de adoção e moderação, denúncias " +
+          "por situação e as 10 atividades administrativas mais recentes.",
+        operationId: "getAdminDashboard",
+        security: [{ sessionCookie: [] }],
+        responses: {
+          200: schemaResponse("Indicadores administrativos.", "AdminDashboard"),
+          401: unauthorizedNoCookieResponse,
+          403: forbiddenAdminResponse,
+          500: internalErrorResponse,
+        },
+      },
+    },
+    "/admin/users": {
+      get: {
+        tags: ["Admin"],
+        summary: "Lista usuários (admin)",
+        description:
+          adminAuthDescription +
+          " Lista paginada de usuários com contadores de anúncios. Use `q` para busca por nome " +
+          "ou e-mail (sem diferenciar maiúsculas/minúsculas) e combine com `role` e `status`. " +
+          "Nunca retorna senha ou hash.",
+        operationId: "listAdminUsers",
+        security: [{ sessionCookie: [] }],
+        parameters: [
+          { name: "page", in: "query", schema: { type: "integer", minimum: 1, default: 1 }, description: "Página desejada (base 1)." },
+          { name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: 100, default: 20 }, description: "Itens por página." },
+          { name: "q", in: "query", schema: { type: "string" }, description: "Busca por nome ou e-mail." },
+          { name: "role", in: "query", schema: { type: "string", enum: ["USER", "ADMIN"] }, description: "Filtra pelo papel do usuário." },
+          { name: "status", in: "query", schema: { type: "string", enum: ["ACTIVE", "BLOCKED"] }, description: "Filtra pelo status da conta." },
+          { name: "sortOrder", in: "query", schema: { type: "string", enum: ["asc", "desc"], default: "desc" }, description: "Ordem da listagem." },
+        ],
+        responses: {
+          200: schemaResponse("Lista paginada de usuários.", "PaginatedAdminUsers"),
+          400: errorResponse("Parâmetros de paginação ou filtro inválidos.", { error: "Dados inválidos.", details: [{ field: "limit", message: "Limit deve ser no máximo 100." }] }),
+          401: unauthorizedNoCookieResponse, 403: forbiddenAdminResponse, 500: internalErrorResponse,
+        },
+      },
+    },
+    "/admin/users/{id}": {
+      get: {
+        tags: ["Admin"],
+        summary: "Detalha usuário (admin)",
+        description: adminAuthDescription + " Inclui o resumo de todos os anúncios do usuário, com justificativa de rejeição e data de remoção lógica.",
+        operationId: "getAdminUser",
+        security: [{ sessionCookie: [] }],
+        parameters: [idParam],
+        responses: {
+          200: schemaResponse("Detalhes do usuário e seus anúncios.", "AdminUserDetails"),
+          400: invalidIdResponse, 401: unauthorizedNoCookieResponse, 403: forbiddenAdminResponse,
+          404: notFoundResponse("Usuário"), 500: internalErrorResponse,
+        },
+      },
+    },
+    "/admin/users/{id}/block": {
+      patch: {
+        tags: ["Admin"],
+        summary: "Bloqueia usuário",
+        description:
+          adminAuthDescription +
+          " Invalida todas as sessões do usuário, registra atividade e impede auto-bloqueio " +
+          "e bloqueio do último administrador ativo.",
+        operationId: "blockUser",
+        security: [{ sessionCookie: [] }],
+        parameters: [idParam],
+        responses: {
+          200: schemaResponse("Usuário bloqueado.", "AdminUser"),
+          400: invalidIdResponse, 401: unauthorizedNoCookieResponse, 403: forbiddenAdminResponse,
+          404: notFoundResponse("Usuário"),
+          409: errorResponse("Conflito.", { error: "Você não pode bloquear a própria conta." }),
+          500: internalErrorResponse,
+        },
+      },
+    },
+    "/admin/users/{id}/unblock": {
+      patch: {
+        tags: ["Admin"],
+        summary: "Desbloqueia usuário",
+        description: adminAuthDescription + " Reativa a conta e registra a atividade. Novas sessões poderão ser criadas via login.",
+        operationId: "unblockUser",
+        security: [{ sessionCookie: [] }],
+        parameters: [idParam],
+        responses: {
+          200: schemaResponse("Usuário desbloqueado.", "AdminUser"),
+          400: invalidIdResponse, 401: unauthorizedNoCookieResponse, 403: forbiddenAdminResponse,
+          404: notFoundResponse("Usuário"),
+          409: errorResponse("Conflito.", { error: "Usuário já está ativo." }),
+          500: internalErrorResponse,
+        },
+      },
+    },
+    "/admin/animals": {
+      get: {
+        tags: ["Admin"],
+        summary: "Lista anúncios (admin)",
+        description:
+          adminAuthDescription +
+          " Por padrão, anúncios removidos logicamente são omitidos. Use `includeRemoved=true` " +
+          "para inspecionar o histórico, incluindo quem removeu e quando. Filtros são combináveis.",
+        operationId: "listAdminAnimals",
+        security: [{ sessionCookie: [] }],
+        parameters: [
+          { name: "page", in: "query", schema: { type: "integer", minimum: 1, default: 1 }, description: "Página desejada (base 1)." },
+          { name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: 100, default: 20 }, description: "Itens por página." },
+          { name: "q", in: "query", schema: { type: "string" }, description: "Busca por nome, raça, descrição ou espécie." },
+          { name: "species", in: "query", schema: { $ref: "#/components/schemas/AnimalSpeciesFilter" } },
+          { name: "city", in: "query", schema: { type: "string" }, description: "Busca parcial por município." },
+          { name: "state", in: "query", schema: { type: "string" }, description: "UF em maiúsculas (por exemplo, SP)." },
+          { name: "responsible", in: "query", schema: { type: "string" }, description: "Busca por nome/e-mail do responsável." },
+          { name: "status", in: "query", schema: { $ref: "#/components/schemas/AnimalStatus" } },
+          { name: "moderationStatus", in: "query", schema: { $ref: "#/components/schemas/ModerationStatus" } },
+          { name: "includeRemoved", in: "query", schema: { type: "boolean", default: false }, description: "Quando `true`, inclui anúncios removidos logicamente." },
+          { name: "sortBy", in: "query", schema: { type: "string", enum: ["createdAt", "name"], default: "createdAt" } },
+          { name: "sortOrder", in: "query", schema: { type: "string", enum: ["asc", "desc"], default: "desc" } },
+        ],
+        responses: {
+          200: schemaResponse("Lista paginada de anúncios.", "PaginatedAdminAnimals"),
+          400: errorResponse("Parâmetros de paginação ou filtro inválidos.", { error: "Dados inválidos.", details: [{ field: "moderationStatus", message: "Status de moderação inválido." }] }),
+          401: unauthorizedNoCookieResponse, 403: forbiddenAdminResponse, 500: internalErrorResponse,
+        },
+      },
+    },
+    "/admin/moderation": {
+      get: {
+        tags: ["Admin"],
+        summary: "Lista anúncios pendentes de moderação",
+        description: adminAuthDescription + " Fila de anúncios com `moderationStatus=PENDING`, excluindo os removidos logicamente.",
+        operationId: "listPendingModeration",
+        security: [{ sessionCookie: [] }],
+        parameters: [
+          { name: "page", in: "query", schema: { type: "integer", minimum: 1, default: 1 }, description: "Página desejada (base 1)." },
+          { name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: 100, default: 20 }, description: "Itens por página." },
+          { name: "q", in: "query", schema: { type: "string" }, description: "Busca por nome, raça, descrição ou responsável." },
+        ],
+        responses: {
+          200: schemaResponse("Lista paginada de anúncios pendentes.", "PaginatedAdminAnimals"),
+          400: errorResponse("Parâmetros de paginação inválidos.", { error: "Dados inválidos." }),
+          401: unauthorizedNoCookieResponse, 403: forbiddenAdminResponse, 500: internalErrorResponse,
+        },
+      },
+    },
+    "/admin/animals/{id}": {
+      get: {
+        tags: ["Admin"],
+        summary: "Detalha anúncio (admin)",
+        description:
+          adminAuthDescription +
+          " Inclui WhatsApp, justificativa de rejeição, último registro de rejeição da auditoria, " +
+          "dados de remoção lógica e as 20 denúncias mais recentes.",
+        operationId: "getAdminAnimal",
+        security: [{ sessionCookie: [] }],
+        parameters: [idParam],
+        responses: {
+          200: schemaResponse("Detalhes do anúncio.", "AdminAnimalDetails"),
+          400: invalidIdResponse, 401: unauthorizedNoCookieResponse, 403: forbiddenAdminResponse,
+          404: notFoundResponse("Animal"), 500: internalErrorResponse,
+        },
+      },
+      delete: {
+        tags: ["Admin"],
+        summary: "Remove anúncio logicamente (admin)",
+        description:
+          adminAuthDescription +
+          " Marca `deletedAt` e `deletedById` e registra atividade, sem apagar o anúncio. " +
+          "Denúncias, histórico de moderação e auditoria são preservados. O anúncio deixa de " +
+          "aparecer nas listagens públicas e não aceita novas interações. " +
+          "Não há mais conflito por denúncias vinculadas.",
+        operationId: "deleteAdminAnimal",
+        security: [{ sessionCookie: [] }],
+        parameters: [idParam],
+        responses: {
+          204: { description: "Anúncio removido logicamente. Sem corpo de resposta." },
+          400: invalidIdResponse, 401: unauthorizedNoCookieResponse, 403: forbiddenAdminResponse,
+          404: notFoundResponse("Animal"),
+          409: errorResponse("Conflito.", { error: "Anúncio já foi removido." }),
+          500: internalErrorResponse,
+        },
+      },
+    },
+    "/admin/animals/{id}/approve": {
+      patch: {
+        tags: ["Admin"],
+        summary: "Aprova anúncio",
+        description:
+          adminAuthDescription +
+          " Altera `moderationStatus` para `APPROVED`, limpa a justificativa de rejeição e " +
+          "registra atividade. O status de adoção não é alterado.",
+        operationId: "approveAnimal",
+        security: [{ sessionCookie: [] }],
+        parameters: [idParam],
+        responses: {
+          200: schemaResponse("Anúncio aprovado.", "AdminAnimal"),
+          400: invalidIdResponse, 401: unauthorizedNoCookieResponse, 403: forbiddenAdminResponse,
+          404: notFoundResponse("Animal"),
+          409: errorResponse("Conflito.", { error: "Anúncio já está aprovado." }),
+          500: internalErrorResponse,
+        },
+      },
+    },
+    "/admin/animals/{id}/reject": {
+      patch: {
+        tags: ["Admin"],
+        summary: "Rejeita anúncio",
+        description:
+          adminAuthDescription +
+          " Altera `moderationStatus` para `REJECTED`, salva a justificativa em `rejectionReason` " +
+          "e a registra na auditoria. O responsável passa a consultar o motivo em " +
+          "`GET /animals/me` ou `GET /animals/{id}`.",
+        operationId: "rejectAnimal",
+        security: [{ sessionCookie: [] }],
+        parameters: [idParam],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: { $ref: "#/components/schemas/RejectAnimalInput" },
+              example: { reason: "Fotos insuficientes para avaliação." },
+            },
+          },
+        },
+        responses: {
+          200: schemaResponse("Anúncio rejeitado.", "AdminAnimal"),
+          400: errorResponse("Dados inválidos.", { error: "Dados inválidos.", details: [{ field: "reason", message: "Justificativa deve ter entre 3 e 500 caracteres." }] }),
+          401: unauthorizedNoCookieResponse, 403: forbiddenAdminResponse,
+          404: notFoundResponse("Animal"),
+          409: errorResponse("Conflito.", { error: "Anúncio já está rejeitado." }),
+          500: internalErrorResponse,
+        },
+      },
+    },
+    "/admin/reports": {
+      get: {
+        tags: ["Admin"],
+        summary: "Lista denúncias",
+        description:
+          adminAuthDescription +
+          " Lista paginada de denúncias. `dateFrom` e `dateTo` filtram por data de criação; " +
+          "`responsibleId` filtra pelo responsável do anúncio denunciado. " +
+          "Anúncios removidos logicamente mantêm suas denúncias consultáveis.",
+        operationId: "listAdminReports",
+        security: [{ sessionCookie: [] }],
+        parameters: [
+          { name: "page", in: "query", schema: { type: "integer", minimum: 1, default: 1 }, description: "Página desejada (base 1)." },
+          { name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: 100, default: 20 }, description: "Itens por página." },
+          { name: "status", in: "query", schema: { $ref: "#/components/schemas/ReportStatus" } },
+          { name: "reason", in: "query", schema: { type: "string" }, description: "Busca parcial pelo motivo da denúncia." },
+          { name: "animalId", in: "query", schema: { type: "string", format: "uuid" } },
+          { name: "reporterId", in: "query", schema: { type: "string", format: "uuid" } },
+          { name: "responsibleId", in: "query", schema: { type: "string", format: "uuid" }, description: "UUID do responsável pelo anúncio denunciado." },
+          { name: "dateFrom", in: "query", schema: { type: "string", format: "date-time" }, description: "Data inicial do filtro (inclusive)." },
+          { name: "dateTo", in: "query", schema: { type: "string", format: "date-time" }, description: "Data final do filtro (inclusive; ajustada ao fim do dia)." },
+        ],
+        responses: {
+          200: schemaResponse("Lista paginada de denúncias.", "PaginatedAdminReports"),
+          400: errorResponse("Parâmetros de paginação ou filtro inválidos.", { error: "Dados inválidos." }),
+          401: unauthorizedNoCookieResponse, 403: forbiddenAdminResponse, 500: internalErrorResponse,
+        },
+      },
+    },
+    "/admin/reports/{id}": {
+      get: {
+        tags: ["Admin"],
+        summary: "Detalha denúncia",
+        description: adminAuthDescription + " Retorna a denúncia com anúncio, denunciante e revisor.",
+        operationId: "getAdminReport",
+        security: [{ sessionCookie: [] }],
+        parameters: [idParam],
+        responses: {
+          200: schemaResponse("Detalhes da denúncia.", "AdminReport"),
+          400: invalidIdResponse, 401: unauthorizedNoCookieResponse, 403: forbiddenAdminResponse,
+          404: notFoundResponse("Denúncia"), 500: internalErrorResponse,
+        },
+      },
+    },
+    "/admin/reports/{id}/review": {
+      patch: {
+        tags: ["Admin"],
+        summary: "Marca denúncia como em análise",
+        description: adminAuthDescription + " Define `status=IN_REVIEW` e registra o administrador revisor. Somente denúncias `PENDING` podem ser analisadas.",
+        operationId: "reviewReport",
+        security: [{ sessionCookie: [] }], parameters: [idParam],
+        responses: {
+          200: schemaResponse("Denúncia em análise.", "AdminReport"),
+          400: invalidIdResponse, 401: unauthorizedNoCookieResponse, 403: forbiddenAdminResponse,
+          404: notFoundResponse("Denúncia"),
+          409: errorResponse("Conflito.", { error: "Somente denúncias pendentes podem ser marcadas como em análise." }),
+          500: internalErrorResponse,
+        },
+      },
+    },
+    "/admin/reports/{id}/resolve": {
+      patch: {
+        tags: ["Admin"],
+        summary: "Resolve denúncia",
+        description: adminAuthDescription + " Define `status=RESOLVED`, preenche `resolvedAt` e registra atividade. Não é permitido resolver denúncias já resolvidas ou rejeitadas.",
+        operationId: "resolveReport",
+        security: [{ sessionCookie: [] }], parameters: [idParam],
+        responses: {
+          200: schemaResponse("Denúncia resolvida.", "AdminReport"),
+          400: invalidIdResponse, 401: unauthorizedNoCookieResponse, 403: forbiddenAdminResponse,
+          404: notFoundResponse("Denúncia"),
+          409: errorResponse("Conflito.", { error: "Denúncia já está resolvida." }),
+          500: internalErrorResponse,
+        },
+      },
+    },
+    "/admin/reports/{id}/reject": {
+      patch: {
+        tags: ["Admin"],
+        summary: "Rejeita denúncia",
+        description: adminAuthDescription + " Define `status=REJECTED`, preenche `resolvedAt` e registra atividade. Não é permitido rejeitar denúncias já rejeitadas ou resolvidas.",
+        operationId: "rejectReport",
+        security: [{ sessionCookie: [] }], parameters: [idParam],
+        responses: {
+          200: schemaResponse("Denúncia rejeitada.", "AdminReport"),
+          400: invalidIdResponse, 401: unauthorizedNoCookieResponse, 403: forbiddenAdminResponse,
+          404: notFoundResponse("Denúncia"),
+          409: errorResponse("Conflito.", { error: "Denúncia já está rejeitada." }),
+          500: internalErrorResponse,
+        },
+      },
+    },
+    "/admin/activities": {
+      get: {
+        tags: ["Admin"],
+        summary: "Lista atividades administrativas",
+        description:
+          adminAuthDescription +
+          " Histórico de auditoria com filtros por ação, tipo/ID da entidade, administrador e " +
+          "intervalo de datas. Em rejeições de anúncio, `description` contém a justificativa.",
+        operationId: "listAdminActivities",
+        security: [{ sessionCookie: [] }],
+        parameters: [
+          { name: "page", in: "query", schema: { type: "integer", minimum: 1, default: 1 }, description: "Página desejada (base 1)." },
+          { name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: 100, default: 20 }, description: "Itens por página." },
+          { name: "action", in: "query", schema: { type: "string" }, description: "Busca parcial pela ação." },
+          { name: "entityType", in: "query", schema: { type: "string" }, description: "Filtra por tipo de entidade (USER, ANIMAL, REPORT)." },
+          { name: "entityId", in: "query", schema: { type: "string" } },
+          { name: "adminId", in: "query", schema: { type: "string", format: "uuid" } },
+          { name: "dateFrom", in: "query", schema: { type: "string", format: "date-time" }, description: "Data inicial do filtro (inclusive)." },
+          { name: "dateTo", in: "query", schema: { type: "string", format: "date-time" }, description: "Data final do filtro (inclusive; ajustada ao fim do dia)." },
+        ],
+        responses: {
+          200: schemaResponse("Lista paginada de atividades.", "PaginatedAdminActivities"),
+          400: errorResponse("Parâmetros de paginação ou filtro inválidos.", { error: "Dados inválidos." }),
+          401: unauthorizedNoCookieResponse, 403: forbiddenAdminResponse, 500: internalErrorResponse,
+        },
+      },
+    },
+
   },
   components: {
     securitySchemes: {
@@ -674,8 +1095,10 @@ export const swaggerSpec = {
           id: { type: "string", format: "uuid" },
           name: { type: "string" },
           email: { type: "string", format: "email" },
+          role: { type: "string", enum: ["USER", "ADMIN"] },
+          status: { type: "string", enum: ["ACTIVE", "BLOCKED"] },
         },
-        required: ["id", "name", "email"],
+        required: ["id", "name", "email", "role", "status"],
         example: userExample,
       },
       User: {
@@ -697,6 +1120,12 @@ export const swaggerSpec = {
           "Situação do animal no processo de adoção. `DISPONIVEL` é o padrão de novos anúncios; " +
           "`EM_PROCESSO` e `ADOTADO` indicam que o animal não está mais disponível.",
         example: "DISPONIVEL",
+      },
+      ModerationStatus: {
+        type: "string",
+        enum: ["PENDING", "APPROVED", "REJECTED"],
+        description: "Situação de moderação do anúncio. Novos anúncios começam como PENDING.",
+        example: "APPROVED",
       },
       AnimalState: {
         type: "string",
@@ -754,6 +1183,7 @@ export const swaggerSpec = {
           size: { $ref: "#/components/schemas/AnimalSize" },
           description: { type: "string" },
           status: { $ref: "#/components/schemas/AnimalStatus" },
+          moderationStatus: { $ref: "#/components/schemas/ModerationStatus" },
           state: {
             allOf: [{ $ref: "#/components/schemas/AnimalState" }],
             nullable: true,
@@ -789,6 +1219,7 @@ export const swaggerSpec = {
           "size",
           "description",
           "status",
+          "moderationStatus",
           "state",
           "city",
           "userId",
@@ -811,7 +1242,9 @@ export const swaggerSpec = {
       },
       CreateAnimalInput: {
         type: "object",
-        description: "O responsável é sempre o usuário autenticado; não é possível informar `userId`.",
+        description:
+          "O responsável é sempre o usuário autenticado; não é possível informar `userId`. " +
+          "`moderationStatus` e `rejectionReason` são controlados pela administração e ignorados se enviados.",
         properties: {
           name: { type: "string", minLength: 1, example: "Amber" },
           species: { $ref: "#/components/schemas/AnimalSpecies" },
@@ -853,7 +1286,8 @@ export const swaggerSpec = {
         description:
           "Todos os campos são opcionais, mas ao menos um deve ser informado. " +
           "`state` e `city` devem ser enviados juntos e validados pelo IBGE. " +
-          "Para alterar apenas o status, envie somente `status`.",
+          "Para alterar apenas o status, envie somente `status`. " +
+          "`moderationStatus` e `rejectionReason` são controlados pela administração e ignorados se enviados.",
         properties: {
           name: { type: "string", minLength: 1, example: "Amber" },
           species: { $ref: "#/components/schemas/AnimalSpecies" },
@@ -867,6 +1301,390 @@ export const swaggerSpec = {
           city: { type: "string", minLength: 1, maxLength: 120, example: "São Paulo" },
         },
         example: { status: "ADOTADO" },
+      },
+      PaginationMeta: {
+        type: "object",
+        description: "Metadados de paginação presentes em todas as listagens paginadas.",
+        properties: {
+          total: { type: "integer", minimum: 0, description: "Total de registros que correspondem aos filtros." },
+          page: { type: "integer", minimum: 1 },
+          limit: { type: "integer", minimum: 1, maximum: 100 },
+          totalPages: { type: "integer", minimum: 1 },
+          hasNextPage: { type: "boolean" },
+          hasPreviousPage: { type: "boolean" },
+        },
+        required: ["total", "page", "limit", "totalPages", "hasNextPage", "hasPreviousPage"],
+      },
+      OwnerAnimal: {
+        allOf: [
+          { $ref: "#/components/schemas/Animal" },
+          {
+            type: "object",
+            description:
+              "Animal retornado ao próprio responsável ou a administradores. " +
+              "O campo `rejectionReason` não é enviado a terceiros nem a usuários não autenticados.",
+            properties: {
+              rejectionReason: {
+                type: "string",
+                nullable: true,
+                description: "Justificativa da última rejeição de moderação. `null` quando o anúncio não foi rejeitado.",
+                example: "Fotos insuficientes para avaliação.",
+              },
+            },
+          },
+        ],
+      },
+      AdminActor: {
+        type: "object",
+        description: "Identificação pública do administrador responsável por uma ação.",
+        properties: {
+          id: { type: "string", format: "uuid" },
+          name: { type: "string" },
+          email: { type: "string", format: "email" },
+        },
+        required: ["id", "name", "email"],
+      },
+      AdminUser: {
+        type: "object",
+        description: "Usuário na área administrativa. Nunca inclui senha ou hash.",
+        properties: {
+          id: { type: "string", format: "uuid" },
+          name: { type: "string" },
+          email: { type: "string", format: "email" },
+          role: { type: "string", enum: ["USER", "ADMIN"] },
+          status: { type: "string", enum: ["ACTIVE", "BLOCKED"] },
+          createdAt: { type: "string", format: "date-time" },
+          updatedAt: { type: "string", format: "date-time" },
+          animalsCount: {
+            type: "integer",
+            minimum: 0,
+            description: "Quantidade de anúncios do usuário, incluindo os removidos logicamente.",
+          },
+          deletedAnimalsCount: {
+            type: "integer",
+            minimum: 0,
+            description: "Quantidade de anúncios removidos logicamente pelo usuário.",
+          },
+        },
+        required: [
+          "id", "name", "email", "role", "status", "createdAt", "updatedAt",
+          "animalsCount", "deletedAnimalsCount",
+        ],
+      },
+      AdminUserAnimal: {
+        type: "object",
+        description: "Resumo de um anúncio do usuário no detalhe administrativo.",
+        properties: {
+          id: { type: "string", format: "uuid" },
+          name: { type: "string" },
+          species: { $ref: "#/components/schemas/AnimalSpecies" },
+          status: { $ref: "#/components/schemas/AnimalStatus" },
+          moderationStatus: { $ref: "#/components/schemas/ModerationStatus" },
+          rejectionReason: {
+            type: "string", nullable: true,
+            description: "Justificativa da última rejeição. `null` quando não foi rejeitado.",
+          },
+          deletedAt: {
+            type: "string", format: "date-time", nullable: true,
+            description: "Data da remoção lógica. `null` quando o anúncio está ativo.",
+          },
+          createdAt: { type: "string", format: "date-time" },
+          city: { type: "string", nullable: true },
+          state: { $ref: "#/components/schemas/AnimalState" },
+          imageUrl: { type: "string", format: "uri", nullable: true },
+        },
+        required: [
+          "id", "name", "species", "status", "moderationStatus", "rejectionReason",
+          "deletedAt", "createdAt", "city", "state", "imageUrl",
+        ],
+      },
+      AdminUserDetails: {
+        allOf: [
+          { $ref: "#/components/schemas/AdminUser" },
+          {
+            type: "object",
+            properties: {
+              animals: { type: "array", items: { $ref: "#/components/schemas/AdminUserAnimal" } },
+            },
+            required: ["animals"],
+          },
+        ],
+      },
+      PaginatedAdminUsers: {
+        type: "object",
+        properties: {
+          items: { type: "array", items: { $ref: "#/components/schemas/AdminUser" } },
+          pagination: { $ref: "#/components/schemas/PaginationMeta" },
+        },
+        required: ["items", "pagination"],
+      },
+      AdminResponsible: {
+        type: "object",
+        nullable: true,
+        description: "Responsável pelo anúncio. `null` se a conta tiver sido removida.",
+        properties: {
+          id: { type: "string", format: "uuid" },
+          name: { type: "string" },
+          email: { type: "string", format: "email" },
+          status: { type: "string", enum: ["ACTIVE", "BLOCKED"] },
+        },
+        required: ["id", "name", "email", "status"],
+      },
+      AdminAnimal: {
+        type: "object",
+        description:
+          "Anúncio na área administrativa. Inclui WhatsApp, justificativa de rejeição, " +
+          "dados de remoção lógica e quantidade de denúncias.",
+        properties: {
+          id: { type: "string", format: "uuid" },
+          name: { type: "string" },
+          species: { $ref: "#/components/schemas/AnimalSpecies" },
+          breed: { type: "string" },
+          sex: { $ref: "#/components/schemas/AnimalSex" },
+          size: { $ref: "#/components/schemas/AnimalSize" },
+          description: { type: "string" },
+          status: { $ref: "#/components/schemas/AnimalStatus" },
+          moderationStatus: { $ref: "#/components/schemas/ModerationStatus" },
+          rejectionReason: {
+            type: "string", nullable: true,
+            description: "Justificativa da última rejeição. `null` quando o anúncio não foi rejeitado.",
+          },
+          state: { type: "string", nullable: true },
+          city: { type: "string", nullable: true },
+          whatsapp: { type: "string", description: "Contato privado do responsável, visível apenas para administradores." },
+          imageUrl: { type: "string", format: "uri", nullable: true },
+          userId: { type: "string", format: "uuid" },
+          deletedAt: {
+            type: "string", format: "date-time", nullable: true,
+            description: "Data da remoção lógica. `null` quando o anúncio está ativo.",
+          },
+          deletedBy: {
+            allOf: [{ $ref: "#/components/schemas/AdminActor" }],
+            nullable: true,
+            description: "Administrador que removeu o anúncio. `null` se não foi removido.",
+          },
+          createdAt: { type: "string", format: "date-time" },
+          updatedAt: { type: "string", format: "date-time" },
+          responsible: { $ref: "#/components/schemas/AdminResponsible" },
+          reportsCount: { type: "integer", minimum: 0, description: "Quantidade de denúncias vinculadas, preservadas mesmo após remoção lógica." },
+        },
+        required: [
+          "id", "name", "species", "breed", "sex", "size", "description", "status",
+          "moderationStatus", "rejectionReason", "state", "city", "whatsapp", "imageUrl",
+          "userId", "deletedAt", "deletedBy", "createdAt", "updatedAt", "responsible", "reportsCount",
+        ],
+      },
+      AdminAnimalReport: {
+        type: "object",
+        properties: {
+          id: { type: "string", format: "uuid" },
+          reason: { type: "string" },
+          status: { $ref: "#/components/schemas/ReportStatus" },
+          createdAt: { type: "string", format: "date-time" },
+          resolvedAt: { type: "string", format: "date-time", nullable: true },
+          reporter: { $ref: "#/components/schemas/AdminActor" },
+        },
+        required: ["id", "reason", "status", "createdAt", "resolvedAt", "reporter"],
+      },
+      LatestRejection: {
+        type: "object",
+        nullable: true,
+        description: "Última rejeição registrada na auditoria. `null` quando o anúncio nunca foi rejeitado.",
+        properties: {
+          description: { type: "string", description: "Justificativa registrada pelo administrador." },
+          createdAt: { type: "string", format: "date-time" },
+          admin: {
+            type: "object",
+            properties: {
+              id: { type: "string", format: "uuid" },
+              name: { type: "string" },
+            },
+            required: ["id", "name"],
+          },
+        },
+        required: ["description", "createdAt", "admin"],
+      },
+      AdminAnimalDetails: {
+        allOf: [
+          { $ref: "#/components/schemas/AdminAnimal" },
+          {
+            type: "object",
+            properties: {
+              reports: { type: "array", items: { $ref: "#/components/schemas/AdminAnimalReport" }, description: "Últimas 20 denúncias do anúncio, ordenadas da mais recente para a mais antiga." },
+              latestRejection: { $ref: "#/components/schemas/LatestRejection" },
+            },
+            required: ["reports", "latestRejection"],
+          },
+        ],
+      },
+      PaginatedAdminAnimals: {
+        type: "object",
+        properties: {
+          items: { type: "array", items: { $ref: "#/components/schemas/AdminAnimal" } },
+          pagination: { $ref: "#/components/schemas/PaginationMeta" },
+        },
+        required: ["items", "pagination"],
+      },
+      RejectAnimalInput: {
+        type: "object",
+        required: ["reason"],
+        properties: {
+          reason: {
+            type: "string", minLength: 3, maxLength: 500,
+            description: "Justificativa da rejeição, exibida ao responsável e registrada na auditoria.",
+            example: "Fotos insuficientes para avaliação.",
+          },
+        },
+      },
+      ReportStatus: {
+        type: "string",
+        enum: ["PENDING", "IN_REVIEW", "RESOLVED", "REJECTED"],
+        description: "Situação da denúncia.",
+      },
+      ReportUser: {
+        type: "object",
+        properties: {
+          id: { type: "string", format: "uuid" },
+          name: { type: "string" },
+          email: { type: "string", format: "email" },
+        },
+        required: ["id", "name", "email"],
+      },
+      ReportAnimal: {
+        type: "object",
+        description: "Anúncio denunciado. `deletedAt` indica remoção lógica; a denúncia é preservada.",
+        properties: {
+          id: { type: "string", format: "uuid" },
+          name: { type: "string" },
+          species: { $ref: "#/components/schemas/AnimalSpecies" },
+          status: { $ref: "#/components/schemas/AnimalStatus" },
+          moderationStatus: { $ref: "#/components/schemas/ModerationStatus" },
+          deletedAt: { type: "string", format: "date-time", nullable: true },
+          imageUrl: { type: "string", format: "uri", nullable: true },
+          city: { type: "string", nullable: true },
+          state: { type: "string", nullable: true },
+          user: { $ref: "#/components/schemas/ReportUser" },
+        },
+        required: [
+          "id", "name", "species", "status", "moderationStatus", "deletedAt",
+          "imageUrl", "city", "state", "user",
+        ],
+      },
+      AdminReport: {
+        type: "object",
+        description: "Denúncia na área administrativa, com anúncio e usuários envolvidos.",
+        properties: {
+          id: { type: "string", format: "uuid" },
+          reason: { type: "string" },
+          description: { type: "string", nullable: true },
+          status: { $ref: "#/components/schemas/ReportStatus" },
+          createdAt: { type: "string", format: "date-time" },
+          resolvedAt: { type: "string", format: "date-time", nullable: true },
+          reporter: { $ref: "#/components/schemas/ReportUser" },
+          reviewedBy: {
+            allOf: [{ $ref: "#/components/schemas/ReportUser" }],
+            nullable: true,
+            description: "Administrador que revisou a denúncia. `null` enquanto não foi analisada.",
+          },
+          animal: { $ref: "#/components/schemas/ReportAnimal" },
+        },
+        required: [
+          "id", "reason", "description", "status", "createdAt", "resolvedAt",
+          "reporter", "reviewedBy", "animal",
+        ],
+      },
+      PaginatedAdminReports: {
+        type: "object",
+        properties: {
+          items: { type: "array", items: { $ref: "#/components/schemas/AdminReport" } },
+          pagination: { $ref: "#/components/schemas/PaginationMeta" },
+        },
+        required: ["items", "pagination"],
+      },
+      ReportCreated: {
+        type: "object",
+        description: "Denúncia recém-criada, com situação `PENDING`.",
+        properties: {
+          id: { type: "string", format: "uuid" },
+          reporterId: { type: "string", format: "uuid" },
+          animalId: { type: "string", format: "uuid" },
+          reason: { type: "string" },
+          description: { type: "string", nullable: true },
+          status: { $ref: "#/components/schemas/ReportStatus" },
+          createdAt: { type: "string", format: "date-time" },
+        },
+        required: ["id", "reporterId", "animalId", "reason", "description", "status", "createdAt"],
+      },
+      AdminActivity: {
+        type: "object",
+        description: "Registro de auditoria de uma ação administrativa.",
+        properties: {
+          id: { type: "string", format: "uuid" },
+          action: {
+            type: "string",
+            enum: ["BLOCK_USER", "UNBLOCK_USER", "APPROVE_ANIMAL", "REJECT_ANIMAL", "REMOVE_ANIMAL", "REVIEW_REPORT", "RESOLVE_REPORT", "REJECT_REPORT"],
+            description: "Ação executada.",
+          },
+          entityType: { type: "string", enum: ["USER", "ANIMAL", "REPORT"], description: "Tipo do registro afetado." },
+          entityId: { type: "string", format: "uuid" },
+          description: { type: "string", description: "Descrição legível da ação; em rejeições contém a justificativa." },
+          createdAt: { type: "string", format: "date-time" },
+          admin: { $ref: "#/components/schemas/AdminActor" },
+        },
+        required: ["id", "action", "entityType", "entityId", "description", "createdAt", "admin"],
+      },
+      PaginatedAdminActivities: {
+        type: "object",
+        properties: {
+          items: { type: "array", items: { $ref: "#/components/schemas/AdminActivity" } },
+          pagination: { $ref: "#/components/schemas/PaginationMeta" },
+        },
+        required: ["items", "pagination"],
+      },
+      AdminDashboard: {
+        type: "object",
+        description: "Indicadores agregados exibidos no painel administrativo.",
+        properties: {
+          users: {
+            type: "object",
+            properties: {
+              total: { type: "integer", minimum: 0 },
+              active: { type: "integer", minimum: 0 },
+              blocked: { type: "integer", minimum: 0 },
+            },
+            required: ["total", "active", "blocked"],
+          },
+          animals: {
+            type: "object",
+            properties: {
+              total: { type: "integer", minimum: 0 },
+              available: { type: "integer", minimum: 0 },
+              inProcess: { type: "integer", minimum: 0 },
+              adopted: { type: "integer", minimum: 0 },
+              pendingModeration: { type: "integer", minimum: 0 },
+              approved: { type: "integer", minimum: 0 },
+              rejected: { type: "integer", minimum: 0 },
+            },
+            required: ["total", "available", "inProcess", "adopted", "pendingModeration", "approved", "rejected"],
+          },
+          reports: {
+            type: "object",
+            properties: {
+              total: { type: "integer", minimum: 0 },
+              pending: { type: "integer", minimum: 0 },
+              inReview: { type: "integer", minimum: 0 },
+              resolved: { type: "integer", minimum: 0 },
+              rejected: { type: "integer", minimum: 0 },
+            },
+            required: ["total", "pending", "inReview", "resolved", "rejected"],
+          },
+          recentActivities: {
+            type: "array",
+            description: "Últimas 10 atividades administrativas, da mais recente para a mais antiga.",
+            items: { $ref: "#/components/schemas/AdminActivity" },
+          },
+        },
+        required: ["users", "animals", "reports", "recentActivities"],
       },
       MessageResponse: {
         type: "object",

@@ -24,6 +24,24 @@ export async function authMiddleware(request: Request, _response: Response, next
   next();
 }
 
+/** Tenta identificar o usuário autenticado, sem bloquear acesso anônimo. */
+export async function optionalAuthMiddleware(request: Request, _response: Response, next: NextFunction) {
+  const token = request.cookies?.[SESSION_COOKIE_NAME];
+
+  if (typeof token !== "string" || token.length === 0) {
+    next();
+    return;
+  }
+
+  const session = await authService.findValidSession(token);
+  if (session) {
+    request.user = session.user;
+    request.authSession = { id: session.id, expiresAt: session.expiresAt };
+  }
+
+  next();
+}
+
 export function getAuthenticatedUser(request: Request): AuthenticatedUser {
   if (!request.user) {
     throw new HttpError(401, "Autenticação necessária.");
