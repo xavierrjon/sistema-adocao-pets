@@ -23,13 +23,13 @@ export async function listMyAnimals(request: Request, response: Response) {
 
 export async function getAnimal(request: Request, response: Response) {
   const { id } = animalParamsSchema.parse(request.params);
-  const animal = await animalService.getAnimalById(id);
+  const animal = await animalService.getAnimalById(id, request.user);
   response.status(200).json(animal);
 }
 
 export async function getContact(request: Request, response: Response) {
   const { id } = animalParamsSchema.parse(request.params);
-  const contact = await animalService.getAnimalContact(id);
+  const contact = await animalService.getAnimalContact(id, request.user);
   response.status(200).json(contact);
 }
 

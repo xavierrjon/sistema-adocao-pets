@@ -30,3 +30,13 @@ export const createAnimalRateLimiter = rateLimit({
   skip: isTestEnvironment,
   message: { error: "Muitos anúncios criados em pouco tempo. Tente novamente mais tarde." },
 });
+
+/** Criação de denúncias: evita abuso do canal de moderação. */
+export const createReportRateLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 10,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  skip: isTestEnvironment,
+  message: { error: "Muitas denúncias enviadas em pouco tempo. Tente novamente mais tarde." },
+});

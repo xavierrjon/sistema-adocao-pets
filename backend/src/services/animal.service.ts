@@ -17,6 +17,8 @@ type AnimalRecord = {
   size: string;
   description: string;
   status: string;
+  moderationStatus: string;
+  rejectionReason: string | null;
   state: string | null;
   city: string | null;
   whatsapp: string;
@@ -34,8 +36,15 @@ const publicUserSelect = {
   name: true,
 } as const;
 
+type Viewer = { id: string; role?: string } | undefined;
+
+function canViewNonApprovedAnimal(animal: Pick<AnimalRecord, "userId">, viewer: Viewer) {
+  if (!viewer) return false;
+  return viewer.id === animal.userId || viewer.role === "ADMIN";
+}
+
 /** Remove o contato privado e os detalhes internos antes de expor o animal. */
-function toPublicAnimal(animal: AnimalRecord) {
+function toPublicAnimal(animal: AnimalRecord, includeModerationDetails = false) {
   return {
     id: animal.id,
     name: animal.name,
@@ -45,6 +54,8 @@ function toPublicAnimal(animal: AnimalRecord) {
     size: animal.size,
     description: animal.description,
     status: animal.status,
+    moderationStatus: animal.moderationStatus,
+    ...(includeModerationDetails ? { rejectionReason: animal.rejectionReason ?? null } : {}),
     state: animal.state ?? null,
     city: animal.city ?? null,
     imageUrl: animal.imageUrl ?? null,
@@ -57,8 +68,8 @@ function toPublicAnimal(animal: AnimalRecord) {
 
 /** Busca o registro completo (inclusive dados internos de imagem). */
 async function getAnimalRecord(id: string): Promise<AnimalRecord> {
-  const animal = await prisma.animal.findUnique({
-    where: { id },
+  const animal = await prisma.animal.findFirst({
+    where: { id, deletedAt: null },
     include: { user: { select: publicUserSelect } },
   });
 
@@ -75,8 +86,12 @@ async function getAnimalRecord(id: string): Promise<AnimalRecord> {
  * no anúncio. "Outro" agrupa todas as espécies que não são cães nem gatos.
  */
 function buildPublicAnimalsWhere(filters: ListAnimalsQuery): Prisma.AnimalWhereInput {
-  // A vitrine pública mostra apenas animais que ainda procuram uma família.
-  const where: Prisma.AnimalWhereInput = { status: "DISPONIVEL" };
+  // A vitrine pública mostra apenas animais disponíveis, aprovados e não removidos.
+  const where: Prisma.AnimalWhereInput = {
+    status: "DISPONIVEL",
+    moderationStatus: "APPROVED",
+    deletedAt: null,
+  };
 
   if (filters.species) {
     where.species =
@@ -111,31 +126,42 @@ export async function listAnimals(filters: ListAnimalsQuery = {}) {
     orderBy: { createdAt: "desc" },
   });
 
-  return animals.map(toPublicAnimal);
+  return animals.map((animal) => toPublicAnimal(animal));
 }
 
 export async function listUserAnimals(userId: string) {
   const animals = await prisma.animal.findMany({
-    where: { userId },
+    where: { userId, deletedAt: null },
     include: { user: { select: publicUserSelect } },
     orderBy: { createdAt: "desc" },
   });
 
-  return animals.map(toPublicAnimal);
+  // O próprio responsável vê a justificativa de rejeição dos seus anúncios.
+  return animals.map((animal) => toPublicAnimal(animal, true));
 }
 
-export async function getAnimalById(id: string) {
-  return toPublicAnimal(await getAnimalRecord(id));
+export async function getAnimalById(id: string, viewer?: Viewer) {
+  const animal = await getAnimalRecord(id);
+
+  if (animal.moderationStatus !== "APPROVED" && !canViewNonApprovedAnimal(animal, viewer)) {
+    throw new HttpError(404, "Animal não encontrado.");
+  }
+
+  return toPublicAnimal(animal, canViewNonApprovedAnimal(animal, viewer));
 }
 
 /** Contato do responsável: disponível somente para usuários autenticados. */
-export async function getAnimalContact(id: string) {
-  const animal = await prisma.animal.findUnique({
-    where: { id },
+export async function getAnimalContact(id: string, viewer?: Viewer) {
+  const animal = await prisma.animal.findFirst({
+    where: { id, deletedAt: null },
     include: { user: { select: { id: true, name: true } } },
   });
 
   if (!animal) {
+    throw new HttpError(404, "Animal não encontrado.");
+  }
+
+  if (animal.moderationStatus !== "APPROVED" && !canViewNonApprovedAnimal(animal, viewer)) {
     throw new HttpError(404, "Animal não encontrado.");
   }
 
