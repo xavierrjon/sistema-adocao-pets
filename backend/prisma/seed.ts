@@ -6,7 +6,11 @@ import bcrypt from "bcryptjs";
 dotenv.config({ path: path.resolve(process.cwd(), "..", ".env") });
 
 const prisma = new PrismaClient();
+const ADMIN_NAME = process.env.ADMIN_NAME?.trim() || "Administrador AdoteJá";
+const ADMIN_EMAIL = (process.env.ADMIN_EMAIL?.trim() || "admin@adoteja.test").toLowerCase();
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "euadmin2026j";
 const OWNER_EMAIL = "responsavel@adoteja.test";
+const OWNER_PASSWORD = "SenhaSegura123";
 const OWNER_WHATSAPP = "92999999999";
 
 /**
@@ -16,7 +20,7 @@ const OWNER_WHATSAPP = "92999999999";
  */
 const ANIMALS_SEED = [
   {
-    id: "1",
+    id: "00000000-0000-4000-8000-000000000001",
     name: "Amber",
     species: "Gato",
     breed: "SRD",
@@ -29,7 +33,7 @@ const ANIMALS_SEED = [
     city: "São Paulo",
   },
   {
-    id: "2",
+    id: "00000000-0000-4000-8000-000000000002",
     name: "Toby",
     species: "Cachorro",
     breed: "Vira-lata",
@@ -42,7 +46,7 @@ const ANIMALS_SEED = [
     city: "Rio de Janeiro",
   },
   {
-    id: "3",
+    id: "00000000-0000-4000-8000-000000000003",
     name: "Mel",
     species: "Cachorro",
     breed: "Shih Tzu",
@@ -55,7 +59,7 @@ const ANIMALS_SEED = [
     city: "Belo Horizonte",
   },
   {
-    id: "4",
+    id: "00000000-0000-4000-8000-000000000004",
     name: "Pipoca",
     species: "Ave",
     breed: "Calopsita",
@@ -68,7 +72,7 @@ const ANIMALS_SEED = [
     city: "Curitiba",
   },
   {
-    id: "5",
+    id: "00000000-0000-4000-8000-000000000005",
     name: "Thor",
     species: "Cachorro",
     breed: "Labrador",
@@ -81,7 +85,7 @@ const ANIMALS_SEED = [
     city: "Porto Alegre",
   },
   {
-    id: "6",
+    id: "00000000-0000-4000-8000-000000000006",
     name: "Luna",
     species: "Gato",
     breed: "Siamês",
@@ -94,7 +98,7 @@ const ANIMALS_SEED = [
     city: "Florianópolis",
   },
   {
-    id: "7",
+    id: "00000000-0000-4000-8000-000000000007",
     name: "Bidu",
     species: "Cachorro",
     breed: "Poodle",
@@ -107,7 +111,7 @@ const ANIMALS_SEED = [
     city: "Salvador",
   },
   {
-    id: "8",
+    id: "00000000-0000-4000-8000-000000000008",
     name: "Bolota",
     species: "Coelho",
     breed: "Holland",
@@ -120,7 +124,7 @@ const ANIMALS_SEED = [
     city: "Recife",
   },
   {
-    id: "9",
+    id: "00000000-0000-4000-8000-000000000009",
     name: "Nino",
     species: "Gato",
     breed: "SRD",
@@ -143,13 +147,31 @@ function normalizeSize(size: string) {
 }
 
 async function main() {
+  const adminPasswordHash = await bcrypt.hash(ADMIN_PASSWORD, 12);
+  const admin = await prisma.user.upsert({
+    where: { email: ADMIN_EMAIL },
+    update: {
+      name: ADMIN_NAME,
+      passwordHash: adminPasswordHash,
+      role: "ADMIN",
+      status: "ACTIVE",
+    },
+    create: {
+      name: ADMIN_NAME,
+      email: ADMIN_EMAIL,
+      passwordHash: adminPasswordHash,
+      role: "ADMIN",
+      status: "ACTIVE",
+    },
+  });
+
   const owner = await prisma.user.upsert({
     where: { email: OWNER_EMAIL },
     update: {},
     create: {
       name: "Responsável AdoteJá",
       email: OWNER_EMAIL,
-      passwordHash: await bcrypt.hash("SenhaSegura123", 12),
+      passwordHash: await bcrypt.hash(OWNER_PASSWORD, 12),
     },
   });
 
@@ -162,6 +184,7 @@ async function main() {
       size: normalizeSize(animal.size),
       description: animal.description,
       status: animal.status,
+      moderationStatus: "APPROVED" as const,
       state: animal.state,
       city: animal.city,
       whatsapp: OWNER_WHATSAPP,
@@ -175,7 +198,7 @@ async function main() {
     });
   }
 
-  console.log(`Seed concluído: ${ANIMALS_SEED.length} animais vinculados a ${owner.email}.`);
+  console.log(`Seed concluído: administrador ${admin.email} e ${ANIMALS_SEED.length} animais vinculados a ${owner.email}.`);
 }
 
 main()
