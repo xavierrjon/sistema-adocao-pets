@@ -60,6 +60,20 @@ A regra está em `backend/src/services/admin-provisioning.service.ts`
   ser `ADMIN`.
 - Opcionalmente, consultar `users.role` e `users.status` no banco.
 
+### Seed de desenvolvimento
+
+O script de seed (`npm run db:seed`, na raiz do monorepo) também provisiona uma
+conta administradora ativa e idempotente, além dos dados de exemplo:
+
+- E-mail padrão: `admin@adoteja.test`.
+- Nome padrão: `Administrador AdoteJá`.
+- Senha padrão de desenvolvimento: `euadmin2026j`.
+- Variáveis opcionais para sobrescrever: `ADMIN_NAME`, `ADMIN_EMAIL` e
+  `ADMIN_PASSWORD`. Em ambientes compartilhados/produção, sempre defina
+  `ADMIN_PASSWORD` explicitamente e não reutilize a senha padrão.
+- Execuções repetidas atualizam a conta admin para `role = ADMIN` e
+  `status = ACTIVE`, mantendo o seed idempotente.
+
 ### Cuidados de segurança
 
 - Nunca expor `ADMIN_EMAIL` em endpoints, logs públicos ou variáveis de
