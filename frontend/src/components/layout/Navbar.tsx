@@ -85,8 +85,13 @@ export function Navbar() {
   }
 
   const firstName = user?.name.trim().split(" ")[0] ?? "Usuário";
+  const isAdmin = isAuthenticated && user?.role === "ADMIN";
   const navLinks = isAuthenticated
-    ? [...NAV_LINKS, { href: "/meus-animais", label: "Meus animais" }]
+    ? [
+        ...NAV_LINKS,
+        { href: "/meus-animais", label: "Meus animais" },
+        ...(isAdmin ? [{ href: "/admin", label: "Administração" }] : []),
+      ]
     : NAV_LINKS;
 
   return (
