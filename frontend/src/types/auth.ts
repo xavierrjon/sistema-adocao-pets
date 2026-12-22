@@ -1,7 +1,12 @@
+export type UserRole = "USER" | "ADMIN";
+export type UserStatus = "ACTIVE" | "BLOCKED";
+
 export type AuthUser = {
   id: string;
   name: string;
   email: string;
+  role: UserRole;
+  status: UserStatus;
 };
 
 export type LoginData = {
