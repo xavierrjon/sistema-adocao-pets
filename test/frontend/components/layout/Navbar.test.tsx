@@ -9,7 +9,13 @@ const navigationMocks = vi.hoisted(() => ({
 
 const authMocks = vi.hoisted(() => ({
   state: {
-    user: null as { id: string; name: string; email: string } | null,
+    user: null as {
+      id: string;
+      name: string;
+      email: string;
+      role?: "USER" | "ADMIN";
+      status?: "ACTIVE" | "BLOCKED";
+    } | null,
     isAuthenticated: false,
     isLoading: false,
   },
@@ -34,8 +40,8 @@ vi.mock("@/contexts/AuthContext", () => ({
 
 import { Navbar } from "@/components/layout/Navbar";
 
-function authenticate(name = "João Silva") {
-  authMocks.state.user = { id: "1", name, email: "joao@email.com" };
+function authenticate(name = "João Silva", role: "USER" | "ADMIN" = "USER") {
+  authMocks.state.user = { id: "1", name, email: "joao@email.com", role, status: "ACTIVE" };
   authMocks.state.isAuthenticated = true;
 }
 
@@ -84,7 +90,28 @@ describe("Navbar", () => {
     );
     expect(within(mainNav).getByRole("link", { name: "Início" })).toBeInTheDocument();
     expect(within(mainNav).getByRole("link", { name: "Animais" })).toBeInTheDocument();
+    expect(within(mainNav).queryByRole("link", { name: "Administração" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Sair" })).not.toBeInTheDocument();
+  });
+
+  it("exibe o link da área administrativa para administradores no desktop e no mobile", async () => {
+    authenticate("Admin Joana", "ADMIN");
+    const user = userEvent.setup();
+    render(<Navbar />);
+
+    const mainNav = screen.getByRole("navigation", { name: "Navegação principal" });
+    expect(within(mainNav).getByRole("link", { name: "Administração" })).toHaveAttribute(
+      "href",
+      "/admin",
+    );
+
+    await user.click(screen.getByRole("button", { name: "Abrir menu" }));
+
+    const mobileNav = screen.getByRole("navigation", { name: "Navegação principal (mobile)" });
+    expect(within(mobileNav).getByRole("link", { name: "Administração" })).toHaveAttribute(
+      "href",
+      "/admin",
+    );
   });
 
   it("oferece logout dentro do menu do usuário", async () => {

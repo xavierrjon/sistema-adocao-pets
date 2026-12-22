@@ -30,6 +30,8 @@ const publicUser = {
   id: USER_ID,
   name: "João Silva",
   email: "joao@email.com",
+  role: "USER" as const,
+  status: "ACTIVE" as const,
 };
 
 const registerBody = {

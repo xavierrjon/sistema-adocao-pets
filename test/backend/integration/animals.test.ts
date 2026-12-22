@@ -4,6 +4,7 @@ import request from "supertest";
 const prismaMock = vi.hoisted(() => ({
   animal: {
     findMany: vi.fn(),
+    findFirst: vi.fn(),
     findUnique: vi.fn(),
     create: vi.fn(),
     update: vi.fn(),
@@ -57,6 +58,7 @@ const animal = {
   size: "Medio",
   description: "Cachorro dócil.",
   status: "DISPONIVEL",
+  moderationStatus: "APPROVED",
   state: "SP",
   city: "São Paulo",
   whatsapp: "92999999999",
@@ -108,7 +110,7 @@ beforeEach(() => {
   prismaMock.session.findUnique.mockResolvedValue({
     id: "c1e7f4a0-1234-4c8e-9f2a-5b6c7d8e9f01",
     expiresAt: new Date(Date.now() + 60 * 60 * 1000),
-    user: { id: USER_ID, name: "João Silva", email: "joao@email.com" },
+    user: { id: USER_ID, name: "João Silva", email: "joao@email.com", role: "USER", status: "ACTIVE" },
   });
 });
 
@@ -135,7 +137,7 @@ describe("GET /api/animals", () => {
     expect(response.body[0].whatsapp).toBeUndefined();
     expect(response.body[0].user.whatsapp).toBeUndefined();
     expect(prismaMock.animal.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { status: "DISPONIVEL" } }),
+      expect.objectContaining({ where: { status: "DISPONIVEL", moderationStatus: "APPROVED", deletedAt: null } }),
     );
   });
 
@@ -158,6 +160,8 @@ describe("GET /api/animals", () => {
       expect.objectContaining({
         where: {
           status: "DISPONIVEL",
+          moderationStatus: "APPROVED",
+          deletedAt: null,
           OR: [
             { name: { contains: "REX", mode: "insensitive" } },
             { breed: { contains: "REX", mode: "insensitive" } },
@@ -181,6 +185,8 @@ describe("GET /api/animals", () => {
       expect.objectContaining({
         where: {
           status: "DISPONIVEL",
+          moderationStatus: "APPROVED",
+          deletedAt: null,
           species: "Cachorro",
           sex: "Femea",
           size: "Pequeno",
@@ -201,15 +207,15 @@ describe("GET /api/animals", () => {
 
     expect(prismaMock.animal.findMany).toHaveBeenNthCalledWith(
       1,
-      expect.objectContaining({ where: { status: "DISPONIVEL", species: "Gato" } }),
+      expect.objectContaining({ where: { status: "DISPONIVEL", moderationStatus: "APPROVED", deletedAt: null, species: "Gato" } }),
     );
     expect(prismaMock.animal.findMany).toHaveBeenNthCalledWith(
       2,
-      expect.objectContaining({ where: { status: "DISPONIVEL", sex: "Macho" } }),
+      expect.objectContaining({ where: { status: "DISPONIVEL", moderationStatus: "APPROVED", deletedAt: null, sex: "Macho" } }),
     );
     expect(prismaMock.animal.findMany).toHaveBeenNthCalledWith(
       3,
-      expect.objectContaining({ where: { status: "DISPONIVEL", size: "Grande" } }),
+      expect.objectContaining({ where: { status: "DISPONIVEL", moderationStatus: "APPROVED", deletedAt: null, size: "Grande" } }),
     );
   });
 
@@ -220,7 +226,7 @@ describe("GET /api/animals", () => {
 
     expect(response.status).toBe(200);
     expect(prismaMock.animal.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { status: "DISPONIVEL" } }),
+      expect.objectContaining({ where: { status: "DISPONIVEL", moderationStatus: "APPROVED", deletedAt: null } }),
     );
   });
 
@@ -234,6 +240,8 @@ describe("GET /api/animals", () => {
       expect.objectContaining({
         where: {
           status: "DISPONIVEL",
+          moderationStatus: "APPROVED",
+          deletedAt: null,
           species: { notIn: ["Cachorro", "Gato", "Ave"] },
         },
       }),
@@ -248,7 +256,7 @@ describe("GET /api/animals", () => {
     expect(response.status).toBe(200);
     expect(prismaMock.animal.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { status: "DISPONIVEL", species: "Ave" },
+        where: { status: "DISPONIVEL", moderationStatus: "APPROVED", deletedAt: null, species: "Ave" },
       }),
     );
   });
@@ -260,7 +268,7 @@ describe("GET /api/animals", () => {
 
     expect(response.status).toBe(200);
     expect(prismaMock.animal.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { status: "DISPONIVEL" } }),
+      expect.objectContaining({ where: { status: "DISPONIVEL", moderationStatus: "APPROVED", deletedAt: null } }),
     );
   });
 
@@ -300,7 +308,7 @@ describe("GET /api/animals/me", () => {
     expect(response.status).toBe(200);
     expect(response.body).toHaveLength(1);
     expect(prismaMock.animal.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { userId: USER_ID } }),
+      expect.objectContaining({ where: { userId: USER_ID, deletedAt: null } }),
     );
     expect(response.body[0].whatsapp).toBeUndefined();
   });
@@ -308,7 +316,7 @@ describe("GET /api/animals/me", () => {
 
 describe("GET /api/animals/:id", () => {
   it("retorna o animal encontrado sem autenticação", async () => {
-    prismaMock.animal.findUnique.mockResolvedValue(animal);
+    prismaMock.animal.findFirst.mockResolvedValue(animal);
 
     const response = await request(app).get(`/api/animals/${ANIMAL_ID}`);
 
@@ -319,7 +327,7 @@ describe("GET /api/animals/:id", () => {
   });
 
   it("retorna 404 quando o animal não existe", async () => {
-    prismaMock.animal.findUnique.mockResolvedValue(null);
+    prismaMock.animal.findFirst.mockResolvedValue(null);
 
     const response = await request(app).get(`/api/animals/${ANIMAL_ID}`);
 
@@ -339,11 +347,11 @@ describe("GET /api/animals/:id/contact", () => {
     const response = await request(app).get(`/api/animals/${ANIMAL_ID}/contact`);
 
     expect(response.status).toBe(401);
-    expect(prismaMock.animal.findUnique).not.toHaveBeenCalled();
+    expect(prismaMock.animal.findFirst).not.toHaveBeenCalled();
   });
 
   it("devolve o WhatsApp para usuário autenticado", async () => {
-    prismaMock.animal.findUnique.mockResolvedValue(animal);
+    prismaMock.animal.findFirst.mockResolvedValue(animal);
 
     const response = await request(app)
       .get(`/api/animals/${ANIMAL_ID}/contact`)
@@ -359,7 +367,7 @@ describe("GET /api/animals/:id/contact", () => {
   });
 
   it("retorna 404 quando o animal não existe", async () => {
-    prismaMock.animal.findUnique.mockResolvedValue(null);
+    prismaMock.animal.findFirst.mockResolvedValue(null);
 
     const response = await request(app)
       .get(`/api/animals/${ANIMAL_ID}/contact`)
@@ -604,7 +612,7 @@ describe("POST /api/animals (multipart com imagem)", () => {
 
 describe("PUT /api/animals/:id (imagem)", () => {
   it("substitui a imagem e descarta a antiga do armazenamento", async () => {
-    prismaMock.animal.findUnique.mockResolvedValue(animalWithImage);
+    prismaMock.animal.findFirst.mockResolvedValue(animalWithImage);
     storageMocks.uploadAnimalImage.mockResolvedValue(UPLOADED_IMAGE);
     prismaMock.animal.update.mockResolvedValue({ ...animalWithImage, imageUrl: UPLOADED_IMAGE.url });
 
@@ -627,7 +635,7 @@ describe("PUT /api/animals/:id (imagem)", () => {
   });
 
   it("remove a imagem quando removeImage=true é enviado", async () => {
-    prismaMock.animal.findUnique.mockResolvedValue(animalWithImage);
+    prismaMock.animal.findFirst.mockResolvedValue(animalWithImage);
     prismaMock.animal.update.mockResolvedValue({ ...animalWithImage, imageUrl: null, imagePublicId: null });
 
     const response = await request(app)
@@ -646,7 +654,7 @@ describe("PUT /api/animals/:id (imagem)", () => {
   });
 
   it("mantém a imagem quando nenhum arquivo ou remoção é enviado", async () => {
-    prismaMock.animal.findUnique.mockResolvedValue(animalWithImage);
+    prismaMock.animal.findFirst.mockResolvedValue(animalWithImage);
     prismaMock.animal.update.mockResolvedValue(animalWithImage);
 
     const response = await request(app)
@@ -665,7 +673,7 @@ describe("PUT /api/animals/:id (imagem)", () => {
   });
 
   it("bloqueia a substituição de imagem de anúncio de terceiros", async () => {
-    prismaMock.animal.findUnique.mockResolvedValue(otherUsersAnimal);
+    prismaMock.animal.findFirst.mockResolvedValue(otherUsersAnimal);
 
     const response = await request(app)
       .put(`/api/animals/${otherUsersAnimal.id}`)
@@ -684,7 +692,7 @@ describe("PUT /api/animals/:id (imagem)", () => {
 
 describe("DELETE /api/animals/:id (imagem)", () => {
   it("remove o arquivo associado ao excluir o anúncio", async () => {
-    prismaMock.animal.findUnique.mockResolvedValue(animalWithImage);
+    prismaMock.animal.findFirst.mockResolvedValue(animalWithImage);
     prismaMock.animal.delete.mockResolvedValue(animalWithImage);
 
     const response = await request(app)
@@ -697,7 +705,7 @@ describe("DELETE /api/animals/:id (imagem)", () => {
   });
 
   it("não remove imagem de anúncio de terceiros", async () => {
-    prismaMock.animal.findUnique.mockResolvedValue(otherUsersAnimal);
+    prismaMock.animal.findFirst.mockResolvedValue(otherUsersAnimal);
 
     const response = await request(app)
       .delete(`/api/animals/${otherUsersAnimal.id}`)
@@ -712,7 +720,7 @@ describe("DELETE /api/animals/:id (imagem)", () => {
 
 describe("PUT /api/animals/:id", () => {
   it("atualiza animal próprio", async () => {
-    prismaMock.animal.findUnique.mockResolvedValue(animal);
+    prismaMock.animal.findFirst.mockResolvedValue(animal);
     prismaMock.animal.update.mockResolvedValue({ ...animal, name: "Thor" });
 
     const response = await request(app)
@@ -728,7 +736,7 @@ describe("PUT /api/animals/:id", () => {
   it.each(["DISPONIVEL", "EM_PROCESSO", "ADOTADO"])(
     "persiste o status %s na atualização",
     async (status) => {
-      prismaMock.animal.findUnique.mockResolvedValue(animal);
+      prismaMock.animal.findFirst.mockResolvedValue(animal);
       prismaMock.animal.update.mockResolvedValue({ ...animal, status });
 
       const response = await request(app)
@@ -748,7 +756,7 @@ describe("PUT /api/animals/:id", () => {
   );
 
   it("bloqueia a alteração de status de anúncio de outro usuário", async () => {
-    prismaMock.animal.findUnique.mockResolvedValue(otherUsersAnimal);
+    prismaMock.animal.findFirst.mockResolvedValue(otherUsersAnimal);
 
     const response = await request(app)
       .put(`/api/animals/${otherUsersAnimal.id}`)
@@ -761,7 +769,7 @@ describe("PUT /api/animals/:id", () => {
   });
 
   it("atualiza a localização do próprio anúncio", async () => {
-    prismaMock.animal.findUnique.mockResolvedValue(animal);
+    prismaMock.animal.findFirst.mockResolvedValue(animal);
     prismaMock.animal.update.mockResolvedValue({ ...animal, state: "RJ", city: "Niterói" });
 
     const response = await request(app)
@@ -781,7 +789,7 @@ describe("PUT /api/animals/:id", () => {
   });
 
   it("rejeita localização incompatível na atualização", async () => {
-    prismaMock.animal.findUnique.mockResolvedValue(animal);
+    prismaMock.animal.findFirst.mockResolvedValue(animal);
     locationMocks.assertValidLocation.mockRejectedValue(
       new HttpError(400, 'A cidade "Santos" não pertence ao estado RJ.'),
     );
@@ -809,7 +817,7 @@ describe("PUT /api/animals/:id", () => {
 
   it("mantém compatibilidade com anúncio sem localização ao alterar apenas o status", async () => {
     const legacyAnimal = { ...animal, state: null, city: null };
-    prismaMock.animal.findUnique.mockResolvedValue(legacyAnimal);
+    prismaMock.animal.findFirst.mockResolvedValue(legacyAnimal);
     prismaMock.animal.update.mockResolvedValue({ ...legacyAnimal, status: "ADOTADO" });
 
     const response = await request(app)
@@ -825,7 +833,7 @@ describe("PUT /api/animals/:id", () => {
   });
 
   it("retorna 403 ao tentar editar animal de outro usuário", async () => {
-    prismaMock.animal.findUnique.mockResolvedValue(otherUsersAnimal);
+    prismaMock.animal.findFirst.mockResolvedValue(otherUsersAnimal);
 
     const response = await request(app)
       .put(`/api/animals/${otherUsersAnimal.id}`)
@@ -838,7 +846,7 @@ describe("PUT /api/animals/:id", () => {
   });
 
   it("retorna 404 quando o animal não existe", async () => {
-    prismaMock.animal.findUnique.mockResolvedValue(null);
+    prismaMock.animal.findFirst.mockResolvedValue(null);
 
     const response = await request(app)
       .put(`/api/animals/${ANIMAL_ID}`)
@@ -878,7 +886,7 @@ describe("PUT /api/animals/:id", () => {
 
 describe("DELETE /api/animals/:id", () => {
   it("remove animal próprio e retorna 204", async () => {
-    prismaMock.animal.findUnique.mockResolvedValue(animal);
+    prismaMock.animal.findFirst.mockResolvedValue(animal);
     prismaMock.animal.delete.mockResolvedValue(animal);
 
     const response = await request(app)
@@ -891,7 +899,7 @@ describe("DELETE /api/animals/:id", () => {
   });
 
   it("retorna 403 ao tentar excluir animal de outro usuário", async () => {
-    prismaMock.animal.findUnique.mockResolvedValue(otherUsersAnimal);
+    prismaMock.animal.findFirst.mockResolvedValue(otherUsersAnimal);
 
     const response = await request(app)
       .delete(`/api/animals/${otherUsersAnimal.id}`)
@@ -903,7 +911,7 @@ describe("DELETE /api/animals/:id", () => {
   });
 
   it("retorna 404 quando o animal não existe", async () => {
-    prismaMock.animal.findUnique.mockResolvedValue(null);
+    prismaMock.animal.findFirst.mockResolvedValue(null);
 
     const response = await request(app)
       .delete(`/api/animals/${ANIMAL_ID}`)

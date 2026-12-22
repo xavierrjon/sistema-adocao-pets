@@ -14,16 +14,53 @@ enum AnimalStatus {
   ADOTADO
 }
 
+/// Papel do usuário na plataforma. Novos cadastros recebem USER; a promoção
+/// para ADMIN é uma operação administrativa e nunca deve vir do cadastro público.
+enum UserRole {
+  USER
+  ADMIN
+}
+
+/// Situação da conta. BLOCKED restringe o acesso sem excluir o usuário nem
+/// seus dados relacionados.
+enum UserStatus {
+  ACTIVE
+  BLOCKED
+}
+
+/// Situação de moderação do anúncio, independente do estado de adoção
+/// (AnimalStatus). Anúncios existentes foram migrados como APPROVED; novos
+/// anúncios começam como PENDING.
+enum ModerationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+/// Situação da denúncia de um anúncio.
+enum ReportStatus {
+  PENDING
+  IN_REVIEW
+  RESOLVED
+  REJECTED
+}
+
 model User {
-  id           String    @id @default(uuid())
-  name         String
-  email        String    @unique
-  passwordHash String
-  whatsapp     String?
-  animals      Animal[]
-  sessions     Session[]
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  id              String           @id @default(uuid())
+  name            String
+  email           String           @unique
+  passwordHash    String
+  whatsapp        String?
+  role            UserRole         @default(USER)
+  status          UserStatus       @default(ACTIVE)
+  animals         Animal[]
+  sessions        Session[]
+  adminActivities AdminActivity[]  @relation("AdminActivityAdmin")
+  reports         Report[]         @relation("ReportReporter")
+  reviewedReports Report[]         @relation("ReportReviewer")
+  deletedAnimals  Animal[]         @relation("AnimalDeletedBy")
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
 
   @@map("users")
 }
@@ -43,29 +80,83 @@ model Session {
 }
 
 model Animal {
-  id            String       @id @default(uuid())
-  name          String
-  species       String
-  breed         String
-  sex           String
-  size          String
-  description   String
-  status        AnimalStatus @default(DISPONIVEL)
+  id               String           @id @default(uuid())
+  name             String
+  species          String
+  breed            String
+  sex              String
+  size             String
+  description      String
+  status           AnimalStatus     @default(DISPONIVEL)
+  moderationStatus ModerationStatus @default(PENDING)
+  /// Justificativa da última rejeição de moderação, quando houver.
+  rejectionReason  String?
   /// Sigla da unidade federativa (UF) onde o animal se encontra, conforme IBGE.
-  state         String?
+  state            String?
   /// Município onde o animal se encontra, conforme IBGE.
-  city          String?
-  whatsapp      String
+  city             String?
+  whatsapp         String
   /// URL pública da foto no serviço de armazenamento (Cloudinary).
-  imageUrl      String?
+  imageUrl         String?
   /// Identificador do arquivo no serviço de armazenamento, usado para
   /// substituir a imagem na edição e removê-la na exclusão do anúncio.
-  imagePublicId String?
-  userId        String
-  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  createdAt   DateTime     @default(now())
-  updatedAt   DateTime     @updatedAt
+  imagePublicId    String?
+  userId           String
+  user             User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reports          Report[]
+  /// Data da remoção lógica do anúncio. Nulo enquanto o anúncio está ativo.
+  deletedAt        DateTime?
+  /// Administrador responsável pela remoção lógica, quando aplicável.
+  deletedById      String?
+  deletedBy        User?            @relation("AnimalDeletedBy", fields: [deletedById], references: [id], onDelete: Restrict)
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
 
   @@index([userId])
+  @@index([deletedAt])
   @@map("animals")
+}
+
+/// Histórico das ações administrativas. O vínculo com o administrador usa
+/// ON DELETE RESTRICT para preservar a auditoria: contas administrativas devem
+/// ser bloqueadas (User.status), não excluídas. Não armazenar dados sensíveis.
+model AdminActivity {
+  id          String   @id @default(uuid())
+  adminId     String
+  action      String
+  entityType  String
+  entityId    String
+  description String?
+  createdAt   DateTime @default(now())
+
+  admin User @relation("AdminActivityAdmin", fields: [adminId], references: [id], onDelete: Restrict)
+
+  @@index([adminId, createdAt])
+  @@index([entityType, entityId])
+  @@map("admin_activities")
+}
+
+/// Denúncia de um anúncio feita por um usuário. Os vínculos usam
+/// ON DELETE RESTRICT para não perder o histórico de moderação; por isso,
+/// excluir usuários ou anúncios denunciados exige tratar as denúncias antes.
+model Report {
+  id           String       @id @default(uuid())
+  reporterId   String
+  animalId     String
+  reason       String
+  description  String?
+  status       ReportStatus @default(PENDING)
+  reviewedById String?
+  createdAt    DateTime     @default(now())
+  resolvedAt   DateTime?
+
+  reporter   User   @relation("ReportReporter", fields: [reporterId], references: [id], onDelete: Restrict)
+  animal     Animal @relation(fields: [animalId], references: [id], onDelete: Restrict)
+  reviewedBy User?  @relation("ReportReviewer", fields: [reviewedById], references: [id], onDelete: Restrict)
+
+  @@index([reporterId])
+  @@index([animalId])
+  @@index([status, createdAt])
+  @@index([reviewedById])
+  @@map("reports")
 }

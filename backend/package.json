@@ -14,7 +14,8 @@
     "prisma:validate": "prisma validate",
     "prisma:migrate": "prisma migrate dev",
     "db:validate": "tsx src/lib/validate-database-connection.ts",
-    "db:seed": "tsx prisma/seed.ts"
+    "db:seed": "tsx prisma/seed.ts",
+    "admin:promote": "tsx prisma/promote-admin.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.19.3",
