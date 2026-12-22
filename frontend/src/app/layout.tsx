@@ -1,8 +1,6 @@
 import type { Metadata } from "next";
 import { Nunito } from "next/font/google";
-import { Navbar } from "@/components/layout/Navbar";
-import { AppFooter } from "@/components/layout/AppFooter";
-import { Footer } from "@/components/layout/Footer";
+import { SiteChrome } from "@/components/layout/SiteChrome";
 import { AuthProvider } from "@/contexts/AuthContext";
 import "./globals.css";
 
@@ -26,11 +24,7 @@ export default function RootLayout({
     <html lang="pt-BR">
       <body className={`${nunito.variable} flex min-h-screen flex-col antialiased`}>
         <AuthProvider>
-          <Navbar />
-          <main className="flex-1">{children}</main>
-          <AppFooter>
-            <Footer />
-          </AppFooter>
+          <SiteChrome>{children}</SiteChrome>
         </AuthProvider>
       </body>
     </html>
