@@ -17,8 +17,8 @@ export function DeleteAnimalDialog({ animal, isDeleting, error, onConfirm, onCan
       title="Excluir anúncio"
       description={
         <p>
-          Tem certeza que deseja excluir o anúncio de <span className="font-bold">{animal.name}</span>? Esta ação não
-          pode ser desfeita.
+          Tem certeza que deseja excluir o anúncio de <span className="font-bold">{animal.name}</span>? Esta ação
+          removerá o anúncio da sua conta e não pode ser desfeita.
         </p>
       }
       confirmLabel="Excluir"

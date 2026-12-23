@@ -8,6 +8,8 @@ type AnimalStatusControlProps = {
   status: AnimalStatus;
   isUpdating: boolean;
   error?: string | null;
+  /** Omite o rótulo visual quando ele já aparece no cabeçalho da faixa. */
+  hideLabel?: boolean;
   onRequestChange: (status: AnimalStatus) => void;
 };
 
@@ -16,6 +18,7 @@ export function AnimalStatusControl({
   status,
   isUpdating,
   error,
+  hideLabel = false,
   onRequestChange,
 }: AnimalStatusControlProps) {
   const selectId = useId();
@@ -24,18 +27,21 @@ export function AnimalStatusControl({
 
   return (
     <div className="min-w-0">
-      <label htmlFor={selectId} className="block text-xs font-bold text-slate-500">
-        Status do anúncio
-      </label>
+      {hideLabel ? null : (
+        <label htmlFor={selectId} className="block text-xs font-bold text-slate-500">
+          Status de adoção
+        </label>
+      )}
 
       <select
         id={selectId}
         value={status}
         disabled={isUpdating}
+        aria-label={hideLabel ? "Status de adoção" : undefined}
         aria-describedby={`${helpId}${error ? ` ${errorId}` : ""}`}
         aria-busy={isUpdating}
         onChange={(event) => onRequestChange(event.target.value as AnimalStatus)}
-        className="mt-1 w-full rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-bold text-slate-800 transition focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-brand-500/15 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400"
+        className={`w-full rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-bold text-slate-800 transition focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-brand-500/15 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400 ${hideLabel ? "" : "mt-1"}`}
       >
         {ANIMAL_STATUS_VALUES.map((value) => (
           <option key={value} value={value}>

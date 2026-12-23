@@ -12,9 +12,12 @@ import {
   AnimalDetailsLoading,
   AnimalDetailsNotFound,
 } from "@/components/animals/AnimalDetailsStates";
+import { ModerationStatusPanel } from "@/components/animals/ModerationStatusPanel";
 import { ShareAnimal } from "@/components/animals/ShareAnimal";
 import { ArrowLeftIcon } from "@/components/ui/icons";
+import { useAuth } from "@/contexts/AuthContext";
 import { formatAnimalLocation } from "@/lib/animal-location";
+import { isModerationStatus } from "@/lib/moderation-status";
 import { speciesArticle } from "@/lib/species";
 import { ApiError } from "@/services/api";
 import { getAnimalById } from "@/services/animals";
@@ -29,6 +32,7 @@ type DetailsState =
 export default function AnimalDetailsPage() {
   const params = useParams<{ id: string }>();
   const id = typeof params?.id === "string" ? params.id : "";
+  const { user } = useAuth();
   const [state, setState] = useState<DetailsState>({ status: "loading" });
 
   const loadAnimal = useCallback(() => {
@@ -61,6 +65,9 @@ export default function AnimalDetailsPage() {
 
   const { animal } = state;
   const location = formatAnimalLocation(animal.city, animal.state);
+  const isOwner = Boolean(user?.id && user.id === animal.userId);
+  const moderationStatus = isModerationStatus(animal.moderationStatus) ? animal.moderationStatus : null;
+  const canSeeModeration = isOwner && moderationStatus !== null;
 
   return (
     <div className="mx-auto w-full max-w-4xl px-4 py-10 sm:px-6 lg:px-8">
@@ -106,6 +113,14 @@ export default function AnimalDetailsPage() {
           </p>
           <AnimalStatusBadge status={animal.status} full />
         </header>
+
+        {canSeeModeration ? (
+          <ModerationStatusPanel
+            status={moderationStatus}
+            rejectionReason={animal.rejectionReason}
+            variant="details"
+          />
+        ) : null}
 
         <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3" aria-label="Informações do animal">
           <li>
