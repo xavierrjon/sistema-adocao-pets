@@ -1,10 +1,13 @@
 import Image from "next/image";
 import Link from "next/link";
 import { buttonClasses } from "@/components/ui/Button";
+import { MapPinIcon } from "@/components/ui/icons";
 import { formatAnimalLocation } from "@/lib/animal-location";
+import { isModerationStatus } from "@/lib/moderation-status";
 import type { Animal, AnimalStatus } from "@/types/animal";
-import { AnimalStatusBadge } from "./AnimalStatusBadge";
 import { AnimalStatusControl } from "./AnimalStatusControl";
+import { ModerationStatusBadge } from "./ModerationStatusBadge";
+import { ModerationStatusPanel } from "./ModerationStatusPanel";
 
 /** Formata a data de cadastro sem depender do fuso/local do navegador. */
 function formatDate(isoDate: string): string {
@@ -31,18 +34,32 @@ export function MyAnimalCard({
   onStatusChange,
 }: MyAnimalCardProps) {
   const location = formatAnimalLocation(animal.city, animal.state);
+  const createdAt = formatDate(animal.createdAt);
+  const moderationStatus = isModerationStatus(animal.moderationStatus) ? animal.moderationStatus : null;
+  const canManageAdoption = moderationStatus === null || moderationStatus === "APPROVED";
+
+  const adoptionControl = canManageAdoption ? (
+    <AnimalStatusControl
+      status={animal.status}
+      isUpdating={isUpdatingStatus}
+      error={statusError}
+      hideLabel
+      onRequestChange={(status) => onStatusChange(animal, status)}
+    />
+  ) : null;
 
   return (
-    <li className="rounded-2xl bg-white px-5 py-4 shadow-sm ring-1 ring-slate-100">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-4">
-          <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-2xl bg-brand-50">
+    <li className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-100 sm:p-5">
+      {/* Cabeçalho: identificação do animal + selo único de moderação */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+        <div className="flex min-w-0 items-start gap-4">
+          <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-2xl bg-brand-50 ring-1 ring-slate-100">
             {animal.imageUrl ? (
               <Image
                 src={animal.imageUrl}
                 alt={`Foto de ${animal.name}`}
                 fill
-                sizes="56px"
+                sizes="(min-width: 640px) 80px, 80px"
                 className="object-cover"
               />
             ) : (
@@ -55,52 +72,84 @@ export function MyAnimalCard({
             )}
           </div>
 
-          <div className="min-w-0">
-            <h3 className="font-bold text-brand-950">{animal.name}</h3>
+          <div className="min-w-0 space-y-1 pt-0.5">
+            <h3 className="text-lg font-extrabold leading-tight text-brand-950">{animal.name}</h3>
             <p className="text-sm text-slate-500">
               {animal.species}
               {animal.breed ? ` · ${animal.breed}` : ""}
               {` · ${animal.sex} · ${animal.size}`}
             </p>
-            {location ? (
-              <p className="mt-1 text-xs font-semibold text-slate-500">Localização: {location}</p>
-            ) : null}
-            {formatDate(animal.createdAt) ? (
-              <p className="mt-1 text-xs text-slate-400">Cadastrado em {formatDate(animal.createdAt)}</p>
-            ) : null}
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+              {location ? (
+                <span className="inline-flex items-center gap-1 font-semibold text-slate-500">
+                  <MapPinIcon className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                  {location}
+                </span>
+              ) : null}
+              {createdAt ? <span className="text-slate-400">Cadastrado em {createdAt}</span> : null}
+            </div>
           </div>
         </div>
 
-        <div className="flex w-full flex-col items-start gap-2 sm:w-auto sm:items-end">
-          <AnimalStatusBadge status={animal.status} />
-          <div className="w-full sm:w-56">
-            <AnimalStatusControl
-              status={animal.status}
-              isUpdating={isUpdatingStatus}
-              error={statusError}
-              onRequestChange={(status) => onStatusChange(animal, status)}
-            />
-          </div>
-        </div>
+        {moderationStatus ? (
+          <ModerationStatusBadge status={moderationStatus} className="self-start" />
+        ) : null}
       </div>
 
-      <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
-        <Link
-          href={`/meus-animais/${animal.id}/editar`}
-          className={buttonClasses({ variant: "outline", size: "sm" })}
-          aria-label={`Editar anúncio de ${animal.name}`}
-        >
-          Editar
-        </Link>
+      {/* Área central: conteúdo contextual por estado de moderação */}
+      <div className="mt-4">
+        <ModerationStatusPanel
+          status={moderationStatus}
+          rejectionReason={animal.rejectionReason}
+          adoptionControl={adoptionControl}
+          variant="card"
+        />
+      </div>
+
+      {/* Rodapé: ações do proprietário + exclusão separada à direita */}
+      <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
+        <div className="flex flex-1 flex-wrap items-center gap-2">
+          {moderationStatus === "REJECTED" ? (
+            <>
+              <Link
+                href={`/meus-animais/${animal.id}/editar`}
+                className={buttonClasses({ variant: "primary", size: "sm" })}
+                aria-label={`Editar anúncio de ${animal.name}`}
+              >
+                Editar
+              </Link>
+              <Link
+                href={`/animais/${animal.id}`}
+                className={buttonClasses({ variant: "secondary", size: "sm" })}
+                aria-label={`Ver anúncio de ${animal.name}`}
+              >
+                Ver anúncio
+              </Link>
+            </>
+          ) : (
+            <>
+              <Link
+                href={`/animais/${animal.id}`}
+                className={buttonClasses({ variant: "secondary", size: "sm" })}
+                aria-label={`Ver anúncio de ${animal.name}`}
+              >
+                Ver anúncio
+              </Link>
+              <Link
+                href={`/meus-animais/${animal.id}/editar`}
+                className={buttonClasses({ variant: "primary", size: "sm" })}
+                aria-label={`Editar anúncio de ${animal.name}`}
+              >
+                Editar
+              </Link>
+            </>
+          )}
+        </div>
 
         <button
           type="button"
           onClick={() => onOpenDelete(animal)}
-          className={buttonClasses({
-            variant: "outline",
-            size: "sm",
-            className: "border-red-600 text-red-700 hover:bg-red-50 active:bg-red-100 focus-visible:outline-red-600",
-          })}
+          className="ml-auto rounded-full px-3 py-2 text-xs font-bold text-red-600 transition hover:bg-red-50 hover:text-red-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600"
           aria-label={`Excluir anúncio de ${animal.name}`}
         >
           Excluir

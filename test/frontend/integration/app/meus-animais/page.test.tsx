@@ -257,7 +257,7 @@ describe("Página Meus animais", () => {
 
     await screen.findByText("Amber");
     const amberCard = screen.getByRole("heading", { name: "Amber" }).closest("li")!;
-    await user.selectOptions(within(amberCard).getByLabelText("Status do anúncio"), "ADOTADO");
+    await user.selectOptions(within(amberCard).getByLabelText("Status de adoção"), "ADOTADO");
 
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).getByText("Alterar status do anúncio")).toBeInTheDocument();
@@ -281,7 +281,7 @@ describe("Página Meus animais", () => {
 
     await screen.findByText("Amber");
     const amberCard = screen.getByRole("heading", { name: "Amber" }).closest("li")!;
-    await user.selectOptions(within(amberCard).getByLabelText("Status do anúncio"), "ADOTADO");
+    await user.selectOptions(within(amberCard).getByLabelText("Status de adoção"), "ADOTADO");
 
     const dialog = screen.getByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "Marcar como adotado" }));
@@ -293,7 +293,7 @@ describe("Página Meus animais", () => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
 
-    expect(within(amberCard).getByLabelText("Status do anúncio")).toHaveValue("ADOTADO");
+    expect(within(amberCard).getByLabelText("Status de adoção")).toHaveValue("ADOTADO");
     expect(screen.getByText("Status de Amber alterado para Adotado.")).toBeInTheDocument();
     expect(mockedUpdateAnimal).toHaveBeenCalledTimes(1);
   });
@@ -308,7 +308,7 @@ describe("Página Meus animais", () => {
 
     await screen.findByText("Amber");
     const amberCard = screen.getByRole("heading", { name: "Amber" }).closest("li")!;
-    await user.selectOptions(within(amberCard).getByLabelText("Status do anúncio"), "EM_PROCESSO");
+    await user.selectOptions(within(amberCard).getByLabelText("Status de adoção"), "EM_PROCESSO");
 
     const dialog = screen.getByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "Alterar status" }));
@@ -316,7 +316,7 @@ describe("Página Meus animais", () => {
     expect(
       await within(dialog).findByText("Você não tem permissão para editar este animal."),
     ).toBeInTheDocument();
-    expect(within(amberCard).getByLabelText("Status do anúncio")).toHaveValue("DISPONIVEL");
+    expect(within(amberCard).getByLabelText("Status de adoção")).toHaveValue("DISPONIVEL");
   });
 
   it("redireciona para o login quando o visitante não está autenticado", () => {
