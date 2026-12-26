@@ -22,6 +22,18 @@ const FEEDBACK_MESSAGES = {
 
 type FeedbackKey = keyof typeof FEEDBACK_MESSAGES;
 
+type ListingFilter = "all" | "attention" | "published";
+
+const FILTER_OPTIONS: { value: ListingFilter; label: string }[] = [
+  { value: "all", label: "Todos" },
+  { value: "attention", label: "Precisam de atenção" },
+  { value: "published", label: "Publicados" },
+];
+
+function needsAttention(animal: Animal): boolean {
+  return animal.moderationStatus === "PENDING" || animal.moderationStatus === "REJECTED";
+}
+
 function readFeedback(value: string | null): FeedbackKey | null {
   return value === "cadastrado" || value === "atualizado" || value === "excluido" ? value : null;
 }
@@ -33,6 +45,7 @@ function MyAnimalsContent() {
   const [animals, setAnimals] = useState<Animal[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [hasError, setHasError] = useState(false);
+  const [filter, setFilter] = useState<ListingFilter>("all");
 
   const [animalToDelete, setAnimalToDelete] = useState<Animal | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -144,6 +157,18 @@ function MyAnimalsContent() {
 
   const feedbackMessage = successMessage ?? (feedbackParam ? FEEDBACK_MESSAGES[feedbackParam] : null);
 
+  const filterCounts: Record<ListingFilter, number> = {
+    all: animals.length,
+    attention: animals.filter(needsAttention).length,
+    published: animals.filter((animal) => animal.moderationStatus === "APPROVED").length,
+  };
+
+  const visibleAnimals = animals.filter((animal) => {
+    if (filter === "attention") return needsAttention(animal);
+    if (filter === "published") return animal.moderationStatus === "APPROVED";
+    return true;
+  });
+
   return (
     <div className="mx-auto w-full max-w-4xl px-4 py-12 sm:px-6 lg:px-8">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -198,18 +223,78 @@ function MyAnimalsContent() {
             </Link>
           </div>
         ) : (
-          <ul className="space-y-3">
-            {animals.map((animal) => (
-              <MyAnimalCard
-                key={animal.id}
-                animal={animal}
-                isUpdatingStatus={updatingStatusId === animal.id}
-                statusError={statusTarget?.animal.id === animal.id ? statusError : null}
-                onOpenDelete={openDeleteDialog}
-                onStatusChange={openStatusDialog}
-              />
-            ))}
-          </ul>
+          <>
+            <div
+              role="group"
+              aria-label="Filtrar anúncios"
+              className="mb-4 flex flex-wrap items-center gap-2"
+            >
+              {FILTER_OPTIONS.map(({ value, label }) => {
+                const selected = filter === value;
+
+                return (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => setFilter(value)}
+                    className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 ${
+                      selected
+                        ? "bg-brand-600 text-white shadow-sm"
+                        : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-brand-50 hover:text-brand-700"
+                    }`}
+                  >
+                    <span className="whitespace-nowrap">{label}</span>
+                    <span
+                      className={`text-xs font-bold ${selected ? "text-white/80" : "text-slate-400"}`}
+                    >
+                      {filterCounts[value]}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {visibleAnimals.length === 0 ? (
+              <div className="flex flex-col items-center gap-3 rounded-3xl bg-white px-6 py-12 text-center shadow-sm ring-1 ring-slate-100">
+                <span className="flex h-12 w-12 items-center justify-center rounded-full bg-brand-50 text-brand-600">
+                  <PawIcon className="h-6 w-6" />
+                </span>
+                <div className="space-y-1">
+                  <h3 className="text-base font-extrabold text-slate-900">
+                    {filter === "attention"
+                      ? "Nenhum anúncio precisa de atenção"
+                      : "Nenhum anúncio publicado ainda"}
+                  </h3>
+                  <p className="text-sm text-slate-500">
+                    {filter === "attention"
+                      ? "Seus anúncios em análise ou rejeitados aparecerão aqui."
+                      : "Quando um anúncio for aprovado, ele aparecerá aqui."}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setFilter("all")}
+                  className={buttonClasses({ variant: "secondary", size: "sm" })}
+                >
+                  Ver todos os anúncios
+                </button>
+              </div>
+            ) : (
+              <ul className="space-y-3">
+                {visibleAnimals.map((animal) => (
+                  <MyAnimalCard
+                    key={animal.id}
+                    animal={animal}
+                    isUpdatingStatus={updatingStatusId === animal.id}
+                    statusError={statusTarget?.animal.id === animal.id ? statusError : null}
+                    onOpenDelete={openDeleteDialog}
+                    onStatusChange={openStatusDialog}
+                  />
+                ))}
+              </ul>
+            )}
+          </>
         )}
       </div>
 

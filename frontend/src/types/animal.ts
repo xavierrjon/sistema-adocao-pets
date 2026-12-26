@@ -1,6 +1,7 @@
 /** Contrato de dados retornado pela API AdoteJá. */
 
 export type AnimalStatus = "DISPONIVEL" | "EM_PROCESSO" | "ADOTADO";
+export type ModerationStatus = "PENDING" | "APPROVED" | "REJECTED";
 
 export type AnimalOwner = {
   id: string;
@@ -16,6 +17,13 @@ export type Animal = {
   size: string;
   description: string;
   status: AnimalStatus;
+  /** Status de moderação do anúncio. Pode estar ausente em respostas legadas. */
+  moderationStatus?: ModerationStatus;
+  /**
+   * Justificativa da última rejeição. Retornada apenas para o proprietário
+   * (ou admin) quando o anúncio foi rejeitado; ausente/nula nos demais casos.
+   */
+  rejectionReason?: string | null;
   /** Sigla da UF (IBGE). Ausente/null em anúncios cadastrados antes da localização. */
   state?: string | null;
   /** Município (IBGE). Ausente/null em anúncios cadastrados antes da localização. */
