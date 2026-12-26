@@ -1,10 +1,11 @@
 import type { Prisma } from "@prisma/client";
 import prisma from "../lib/prisma";
 import { HttpError } from "../lib/http-error";
-import type {
-  CreateAnimalInput,
-  ListAnimalsQuery,
-  UpdateAnimalInput,
+import {
+  createAnimalSchema,
+  type CreateAnimalInput,
+  type ListAnimalsQuery,
+  type UpdateAnimalInput,
 } from "../schemas/animal.schema";
 import { deleteAnimalImage, type UploadedImage } from "./storage.service";
 
@@ -244,6 +245,59 @@ export async function updateAnimal(
  * do armazenamento (falha de remoção é apenas registrada, sem desfazer a
  * exclusão do registro).
  */
+export async function resubmitAnimal(id: string, userId: string) {
+  const animal = await getAnimalRecord(id);
+
+  if (animal.userId !== userId) {
+    throw new HttpError(403, "Você não tem permissão para reenviar este animal.");
+  }
+
+  if (animal.moderationStatus !== "REJECTED") {
+    throw new HttpError(409, "Somente anúncios rejeitados podem ser reenviados para análise.");
+  }
+
+  const validation = createAnimalSchema.safeParse({
+    name: animal.name,
+    species: animal.species,
+    breed: animal.breed,
+    sex: animal.sex,
+    size: animal.size,
+    description: animal.description,
+    whatsapp: animal.whatsapp,
+    state: animal.state ?? undefined,
+    city: animal.city ?? undefined,
+  });
+
+  if (!validation.success) {
+    throw new HttpError(
+      422,
+      "O anúncio possui dados inválidos. Corrija as informações antes de solicitar nova análise.",
+    );
+  }
+
+  const updated = await prisma.$transaction(async (tx) => {
+    const result = await tx.animal.updateMany({
+      where: { id, userId, moderationStatus: "REJECTED", deletedAt: null },
+      data: { moderationStatus: "PENDING", rejectionReason: null },
+    });
+
+    if (result.count !== 1) {
+      throw new HttpError(409, "O anúncio não está mais em estado que permita reenvio.");
+    }
+
+    return tx.animal.findUnique({
+      where: { id },
+      include: { user: { select: publicUserSelect } },
+    });
+  });
+
+  if (!updated) {
+    throw new HttpError(404, "Animal não encontrado.");
+  }
+
+  return toPublicAnimal(updated as AnimalRecord, true);
+}
+
 export async function deleteAnimal(id: string, userId: string) {
   const animal = await assertAnimalOwnership(id, userId, "excluir");
 

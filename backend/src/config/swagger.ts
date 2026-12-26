@@ -523,6 +523,8 @@ export const swaggerSpec = {
           "Ao informar a localização, `state` e `city` devem vir juntos e a cidade é validada " +
           "contra a API do IBGE. Edições que não alteram a localização (por exemplo, só `status`) " +
           "não exigem esses campos, preservando anúncios antigos.\n\n" +
+          "Editar um anúncio rejeitado não o reenvia automaticamente: `moderationStatus` e `rejectionReason` " +
+          "permanecem inalterados. Para solicitar nova análise, use `POST /animals/{id}/resubmit`.\n\n" +
           "Aceita `application/json` ou `multipart/form-data`. No multipart, uma nova foto vai " +
           "no campo `image` (JPEG, PNG ou WebP, até 5 MB) e substitui a atual; para remover a " +
           "foto sem substituir, envie `removeImage=true`.",
@@ -584,6 +586,48 @@ export const swaggerSpec = {
           401: unauthorizedResponse,
           403: forbiddenResponse,
           404: notFoundResponse("Animal"),
+          500: internalErrorResponse,
+        },
+      },
+    },
+    "/animals/{id}/resubmit": {
+      post: {
+        tags: ["Animais"],
+        summary: "Solicita nova análise de um anúncio rejeitado",
+        description:
+          "Solicita explicitamente uma nova moderação para um anúncio rejeitado do próprio usuário. " +
+          "Esta ação é a única que altera o estado de moderação para `PENDING`; editar o anúncio " +
+          "(PUT) não reenvia automaticamente, não limpa a justificativa e não altera a moderação.\n\n" +
+          "Regras:\n" +
+          "- Apenas o responsável autenticado pode solicitar.\n" +
+          "- O anúncio deve estar em `REJECTED` e não pode estar removido logicamente.\n" +
+          "- Os dados atuais do anúncio devem passar pelas validações.\n" +
+          "- Em caso de sucesso: `moderationStatus` passa para `PENDING`, `rejectionReason` atual é limpa " +
+          "(o histórico administrativo permanece em `AdminActivity`) e o status de adoção não muda.\n" +
+          "- Após o reenvio, o anúncio deixa de aparecer na vitrine pública e volta para a fila de moderação.",
+        operationId: "resubmitAnimal",
+        security: [{ sessionCookie: [] }],
+        parameters: [idParam],
+        responses: {
+          200: {
+            description: "Anúncio reenviado para moderação.",
+            content: {
+              "application/json": {
+                schema: { $ref: "#/components/schemas/OwnerAnimal" },
+                example: { ...animalExample, moderationStatus: "PENDING", rejectionReason: null },
+              },
+            },
+          },
+          400: invalidIdResponse,
+          401: unauthorizedResponse,
+          403: forbiddenResponse,
+          404: notFoundResponse("Animal"),
+          409: errorResponse("Anúncio não está em estado que permita reenvio.", {
+            error: "Somente anúncios rejeitados podem ser reenviados para análise.",
+          }),
+          422: errorResponse("Dados atuais do anúncio são inválidos para reenvio.", {
+            error: "O anúncio possui dados inválidos. Corrija as informações antes de solicitar nova análise.",
+          }),
           500: internalErrorResponse,
         },
       },

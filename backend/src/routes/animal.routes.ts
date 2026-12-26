@@ -25,6 +25,7 @@ router.put(
   uploadAnimalImage,
   asyncHandler(animalController.updateAnimal),
 );
+router.post("/:id/resubmit", authMiddleware, asyncHandler(animalController.resubmitAnimal));
 router.delete("/:id", authMiddleware, asyncHandler(animalController.deleteAnimal));
 
 export default router;

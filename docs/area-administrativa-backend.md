@@ -117,6 +117,9 @@ Justificativa técnica:
   `AdminActivity` com `action = REJECT_ANIMAL` e `description = reason`.
 - `approveAnimal` grava `moderationStatus = APPROVED` e limpa
   `rejectionReason = null`, mantendo o registro de aprovação na auditoria.
+- O reenvio pelo proprietário (`POST /api/animals/:id/resubmit`) grava
+  `moderationStatus = PENDING` e limpa `rejectionReason = null`, sem apagar o
+  histórico em `AdminActivity`. Ver `docs/reenvio-anuncios-rejeitados.md`.
 - `status` (adoção: `DISPONIVEL`, `EM_PROCESSO`, `ADOTADO`) não é alterado por
   nenhuma dessas operações.
 - O proprietário não pode alterar a justificativa: os schemas Zod de criação e

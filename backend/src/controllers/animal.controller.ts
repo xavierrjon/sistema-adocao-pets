@@ -91,6 +91,12 @@ export async function updateAnimal(request: Request, response: Response) {
   }
 }
 
+export async function resubmitAnimal(request: Request, response: Response) {
+  const { id } = animalParamsSchema.parse(request.params);
+  const animal = await animalService.resubmitAnimal(id, getAuthenticatedUser(request).id);
+  response.status(200).json(animal);
+}
+
 export async function deleteAnimal(request: Request, response: Response) {
   const { id } = animalParamsSchema.parse(request.params);
   await animalService.deleteAnimal(id, getAuthenticatedUser(request).id);

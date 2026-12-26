@@ -8,6 +8,7 @@ const prismaMock = vi.hoisted(() => ({
     findUnique: vi.fn(),
     create: vi.fn(),
     update: vi.fn(),
+    updateMany: vi.fn(),
     delete: vi.fn(),
   },
   user: {
@@ -15,7 +16,9 @@ const prismaMock = vi.hoisted(() => ({
   },
   session: {
     findUnique: vi.fn(),
+    deleteMany: vi.fn(),
   },
+  $transaction: vi.fn(),
 }));
 
 const storageMocks = vi.hoisted(() => ({
@@ -107,6 +110,7 @@ const validBody = {
 beforeEach(() => {
   // reseta também implementações (mockRejectedValue de testes anteriores).
   vi.resetAllMocks();
+  prismaMock.$transaction.mockImplementation(async (cb: any) => cb(prismaMock));
   prismaMock.session.findUnique.mockResolvedValue({
     id: "c1e7f4a0-1234-4c8e-9f2a-5b6c7d8e9f01",
     expiresAt: new Date(Date.now() + 60 * 60 * 1000),
@@ -926,6 +930,205 @@ describe("DELETE /api/animals/:id", () => {
     const response = await request(app).delete(`/api/animals/${ANIMAL_ID}`);
 
     expect(response.status).toBe(401);
+  });
+});
+
+describe("PUT /api/animals/:id - edição de anúncio rejeitado", () => {
+  it("proprietário edita anúncio rejeitado sem alterar moderação nem justificativa", async () => {
+    const rejectedAnimal = {
+      ...animal,
+      moderationStatus: "REJECTED",
+      rejectionReason: "Fotos insuficientes",
+      user: { id: USER_ID, name: "João Silva" },
+    };
+    prismaMock.animal.findFirst.mockResolvedValue(rejectedAnimal);
+    prismaMock.animal.update.mockResolvedValue({
+      ...rejectedAnimal,
+      name: "Rex Atualizado",
+      // moderação/justificativa permanecem iguais no registro
+    });
+
+    const response = await request(app)
+      .put(`/api/animals/${ANIMAL_ID}`)
+      .set("Cookie", COOKIE)
+      .set("Origin", ORIGIN)
+      .send({ name: "Rex Atualizado" });
+
+    expect(response.status).toBe(200);
+    expect(prismaMock.animal.update).toHaveBeenCalledWith({
+      where: { id: ANIMAL_ID },
+      data: { name: "Rex Atualizado" },
+    });
+    const updateData = prismaMock.animal.update.mock.calls[0][0].data;
+    expect(updateData).not.toHaveProperty("moderationStatus");
+    expect(updateData).not.toHaveProperty("rejectionReason");
+  });
+
+  it("não permite alterar campos de moderação diretamente no payload", async () => {
+    const rejectedAnimal = {
+      ...animal,
+      moderationStatus: "REJECTED",
+      rejectionReason: "Fotos insuficientes",
+      user: { id: USER_ID, name: "João Silva" },
+    };
+    prismaMock.animal.findFirst.mockResolvedValue(rejectedAnimal);
+    prismaMock.animal.update.mockResolvedValue(rejectedAnimal);
+
+    const response = await request(app)
+      .put(`/api/animals/${ANIMAL_ID}`)
+      .set("Cookie", COOKIE)
+      .set("Origin", ORIGIN)
+      .send({ name: "Rex", moderationStatus: "APPROVED", rejectionReason: null });
+
+    expect(response.status).toBe(200);
+    const updateData = prismaMock.animal.update.mock.calls[0][0].data;
+    expect(updateData).not.toHaveProperty("moderationStatus");
+    expect(updateData).not.toHaveProperty("rejectionReason");
+  });
+});
+
+describe("POST /api/animals/:id/resubmit", () => {
+  const rejectedAnimal = {
+    ...animal,
+    moderationStatus: "REJECTED",
+    rejectionReason: "Fotos insuficientes",
+    status: "DISPONIVEL",
+    user: { id: USER_ID, name: "João Silva" },
+  };
+
+  it("proprietário reenvia anúncio rejeitado válido para análise", async () => {
+    prismaMock.animal.findFirst.mockResolvedValue(rejectedAnimal);
+    prismaMock.animal.updateMany.mockResolvedValue({ count: 1 });
+    prismaMock.animal.findUnique.mockResolvedValue({
+      ...rejectedAnimal,
+      moderationStatus: "PENDING",
+      rejectionReason: null,
+      user: { id: USER_ID, name: "João Silva" },
+    });
+
+    const response = await request(app)
+      .post(`/api/animals/${ANIMAL_ID}/resubmit`)
+      .set("Cookie", COOKIE)
+      .set("Origin", ORIGIN);
+
+    expect(response.status).toBe(200);
+    expect(response.body.moderationStatus).toBe("PENDING");
+    expect(response.body.rejectionReason).toBeNull();
+    expect(response.body.status).toBe("DISPONIVEL");
+    expect(prismaMock.animal.updateMany).toHaveBeenCalledWith({
+      where: { id: ANIMAL_ID, userId: USER_ID, moderationStatus: "REJECTED", deletedAt: null },
+      data: { moderationStatus: "PENDING", rejectionReason: null },
+    });
+  });
+
+  it("retorna 401 sem autenticação", async () => {
+    const response = await request(app)
+      .post(`/api/animals/${ANIMAL_ID}/resubmit`)
+      .set("Origin", ORIGIN);
+
+    expect(response.status).toBe(401);
+    expect(prismaMock.animal.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("retorna 401 quando usuário está bloqueado (sessão invalidada)", async () => {
+    prismaMock.session.findUnique.mockResolvedValueOnce({
+      id: "c1e7f4a0-1234-4c8e-9f2a-5b6c7d8e9f01",
+      expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+      user: { id: USER_ID, name: "João Silva", email: "joao@email.com", role: "USER", status: "BLOCKED" },
+    });
+    prismaMock.session.deleteMany.mockResolvedValue({ count: 1 });
+
+    const response = await request(app)
+      .post(`/api/animals/${ANIMAL_ID}/resubmit`)
+      .set("Cookie", COOKIE)
+      .set("Origin", ORIGIN);
+
+    expect(response.status).toBe(401);
+    expect(prismaMock.animal.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("retorna 403 ao tentar reenviar anúncio de terceiros", async () => {
+    prismaMock.animal.findFirst.mockResolvedValue({ ...rejectedAnimal, userId: OTHER_USER_ID });
+
+    const response = await request(app)
+      .post(`/api/animals/${ANIMAL_ID}/resubmit`)
+      .set("Cookie", COOKIE)
+      .set("Origin", ORIGIN);
+
+    expect(response.status).toBe(403);
+    expect(prismaMock.animal.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("retorna 404 para anúncio inexistente", async () => {
+    prismaMock.animal.findFirst.mockResolvedValue(null);
+
+    const response = await request(app)
+      .post(`/api/animals/${ANIMAL_ID}/resubmit`)
+      .set("Cookie", COOKIE)
+      .set("Origin", ORIGIN);
+
+    expect(response.status).toBe(404);
+  });
+
+  it("retorna 409 para anúncio pendente", async () => {
+    prismaMock.animal.findFirst.mockResolvedValue({ ...rejectedAnimal, moderationStatus: "PENDING" });
+
+    const response = await request(app)
+      .post(`/api/animals/${ANIMAL_ID}/resubmit`)
+      .set("Cookie", COOKIE)
+      .set("Origin", ORIGIN);
+
+    expect(response.status).toBe(409);
+    expect(prismaMock.animal.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("retorna 409 para anúncio aprovado", async () => {
+    prismaMock.animal.findFirst.mockResolvedValue({ ...rejectedAnimal, moderationStatus: "APPROVED" });
+
+    const response = await request(app)
+      .post(`/api/animals/${ANIMAL_ID}/resubmit`)
+      .set("Cookie", COOKIE)
+      .set("Origin", ORIGIN);
+
+    expect(response.status).toBe(409);
+    expect(prismaMock.animal.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("retorna 422 quando os dados atuais do anúncio são inválidos", async () => {
+    prismaMock.animal.findFirst.mockResolvedValue({
+      ...rejectedAnimal,
+      state: null,
+      city: null, // localização obrigatória ausente
+    });
+
+    const response = await request(app)
+      .post(`/api/animals/${ANIMAL_ID}/resubmit`)
+      .set("Cookie", COOKIE)
+      .set("Origin", ORIGIN);
+
+    expect(response.status).toBe(422);
+    expect(prismaMock.animal.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("retorna 409 quando atualização condicional não afeta registro (concorrência)", async () => {
+    prismaMock.animal.findFirst.mockResolvedValue(rejectedAnimal);
+    prismaMock.animal.updateMany.mockResolvedValue({ count: 0 });
+
+    const response = await request(app)
+      .post(`/api/animals/${ANIMAL_ID}/resubmit`)
+      .set("Cookie", COOKIE)
+      .set("Origin", ORIGIN);
+
+    expect(response.status).toBe(409);
+  });
+
+  it("retorna 400 para ID inválido", async () => {
+    const response = await request(app)
+      .post("/api/animals/id-invalido/resubmit")
+      .set("Cookie", COOKIE)
+      .set("Origin", ORIGIN);
+
+    expect(response.status).toBe(400);
   });
 });
 
